@@ -76,6 +76,29 @@ export type Label = {
 	name: string;
 };
 
+export type StoryLink = {
+	id: number;
+	verb: "blocks" | "duplicates" | "relates to";
+	subject_id: number;
+	object_id: number;
+};
+
+export type PullRequest = {
+	id: number;
+	number: number;
+	title: string;
+	url: string;
+	closed: boolean;
+	merged: boolean;
+	draft: boolean;
+};
+
+export type Branch = {
+	id: number;
+	name: string;
+	url: string;
+};
+
 export type StorySlim = {
 	id: number;
 	name: string;
@@ -93,7 +116,10 @@ export type StorySlim = {
 	blocker: boolean;
 	archived: boolean;
 	app_url: string;
+	created_at: string;
 	updated_at: string;
+	completed_at: string | null;
+	story_links: StoryLink[];
 };
 
 export type Task = {
@@ -115,6 +141,8 @@ export type Story = StorySlim & {
 	description: string;
 	tasks: Task[];
 	comments: Comment[];
+	branches: Branch[];
+	pull_requests: PullRequest[];
 };
 
 export type SearchPage<T> = {
@@ -127,6 +155,9 @@ export type StoryPatch = {
 	workflow_state_id?: number;
 	owner_ids?: string[];
 	estimate?: number | null;
+	name?: string;
+	description?: string;
+	labels?: { name: string }[];
 };
 
 export type NewStory = {

@@ -7,4 +7,10 @@
 	"assets": {
 		"directory": "./dist",
 	},
+	// The relay's request budget: each address gets `RELAY_PER_CALLER`, and all addresses together
+	// share `RELAY_TOTAL`. `namespace_id` only has to be unique within the Cloudflare account.
+	"ratelimits": [
+		{ "name": "RELAY_PER_CALLER", "namespace_id": "1969", "simple": { "limit": 120, "period": 60 } },
+		{ "name": "RELAY_TOTAL", "namespace_id": "1970", "simple": { "limit": 600, "period": 60 } },
+	],
 }

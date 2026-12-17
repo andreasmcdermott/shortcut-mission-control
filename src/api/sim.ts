@@ -4,12 +4,14 @@ import type {
 	Epic,
 	Group,
 	Iteration,
+	Label,
 	Me,
 	Member,
 	NewStory,
 	SearchPage,
 	StateType,
 	Story,
+	StoryLink,
 	StoryPatch,
 	StoryType,
 	Workflow,
@@ -25,6 +27,7 @@ type Db = {
 	iterations: Iteration[];
 	epics: SimEpic[];
 	stories: Story[];
+	labels: Label[];
 	nextId: number;
 };
 
@@ -96,7 +99,12 @@ function seed(now: number): Db {
 			blocker: false,
 			archived: false,
 			app_url: `https://app.shortcut.com/simulation/story/${id}`,
+			created_at: stamp(id - 1981),
 			updated_at: stamp(-1),
+			completed_at: null,
+			story_links: [],
+			branches: [],
+			pull_requests: [],
 			description: "",
 			tasks: checklist.map(([description, complete], position) => ({
 				id: taskId++,
@@ -115,8 +123,28 @@ function seed(now: number): Db {
 		};
 	};
 
+	const blocksCanisterSwap: StoryLink = {
+		id: 5001,
+		verb: "blocks",
+		subject_id: 1963,
+		object_id: 1962,
+	};
+	const sharesAbortPad: StoryLink = {
+		id: 5002,
+		verb: "relates to",
+		subject_id: 1961,
+		object_id: 1968,
+	};
+
 	return {
 		nextId: 2001,
+		labels: [
+			{ id: 1, name: "guidance" },
+			{ id: 2, name: "environmental" },
+			{ id: 3, name: "caution-and-warning" },
+			{ id: 4, name: "telemetry" },
+			{ id: 5, name: "crew-procedures" },
+		],
 		me: {
 			id: FLIGHT,
 			name: "Margo Halloran",
@@ -201,6 +229,25 @@ function seed(now: number): Db {
 				iteration_id: 21,
 				labels: [{ id: 1, name: "guidance" }],
 				deadline: stamp(3),
+				story_links: [sharesAbortPad],
+				branches: [
+					{
+						id: 801,
+						name: "margo/sc-1961/recompute-burn-window",
+						url: "https://example.com/meridian/guidance/tree/margo/sc-1961/recompute-burn-window",
+					},
+				],
+				pull_requests: [
+					{
+						id: 901,
+						number: 412,
+						title: "Recompute the burn window from the latest state vector",
+						url: "https://example.com/meridian/guidance/pull/412",
+						closed: false,
+						merged: false,
+						draft: false,
+					},
+				],
 				description: [
 					"The mid-course correction moved periapsis by 4.2 km, so the stored burn window is stale.",
 					"",
@@ -235,6 +282,7 @@ function seed(now: number): Db {
 					iteration_id: 21,
 					group_id: LIFE,
 					blocked: true,
+					story_links: [blocksCanisterSwap],
 					labels: [{ id: 2, name: "environmental" }],
 					description:
 						"CO2 partial pressure is climbing toward the caution band.\n\nBlocked until the adapter procedure is signed off.",
@@ -246,6 +294,7 @@ function seed(now: number): Db {
 				iteration_id: 21,
 				group_id: LIFE,
 				blocker: true,
+				story_links: [blocksCanisterSwap],
 				description:
 					"Materials on board: cue cards, hose, a sock, and grey tape.\n\n```\n1. Cut the outer bag along one side\n2. Tape the hose to the inlet\n```",
 			}),
@@ -268,11 +317,23 @@ function seed(now: number): Db {
 				epic_id: 13,
 			}),
 			story(1967, "Calibrate high-gain antenna pointing table", DEPLOY, [CAPCOM, FLIGHT], {
+				pull_requests: [
+					{
+						id: 902,
+						number: 398,
+						title: "Regenerate the high-gain pointing table",
+						url: "https://example.com/meridian/comms/pull/398",
+						closed: true,
+						merged: true,
+						draft: false,
+					},
+				],
 				estimate: 1,
 				epic_id: 13,
 				iteration_id: 21,
 			}),
 			story(1968, "Load abort pad into the backup computer", DEV, [GUIDO], {
+				story_links: [sharesAbortPad],
 				estimate: 3,
 				epic_id: 11,
 				iteration_id: 21,
@@ -283,6 +344,7 @@ function seed(now: number): Db {
 				iteration_id: 21,
 			}),
 			story(1970, "Trim passive thermal control roll rate", DONE, [GUIDO], {
+				completed_at: stamp(-3),
 				story_type: "chore",
 				estimate: 1,
 				epic_id: 11,
@@ -295,6 +357,7 @@ function seed(now: number): Db {
 				iteration_id: 21,
 			}),
 			story(1972, "Replace the cabin fan filter", LS_FLOWN, [EECOM], {
+				completed_at: stamp(-2),
 				story_type: "chore",
 				estimate: 1,
 				epic_id: 12,
@@ -313,9 +376,28 @@ function seed(now: number): Db {
 				group_id: LIFE,
 			}),
 			story(1975, "Schedule the crew sleep period around the burn", DONE, [FLIGHT], {
+				completed_at: stamp(-8),
 				story_type: "chore",
 				estimate: 1,
 				iteration_id: 20,
+			}),
+			story(1976, "Stow the docking probe", DONE, [GUIDO], {
+				story_type: "chore",
+				estimate: 1,
+				iteration_id: 21,
+				completed_at: stamp(-4.2),
+			}),
+			story(1977, "Dump waste water ahead of the burn", DONE, [FDO], {
+				story_type: "chore",
+				estimate: 1,
+				iteration_id: 21,
+				completed_at: stamp(-1.5),
+			}),
+			story(1978, "Realign the optics after the roll", DONE, [GUIDO], {
+				estimate: 2,
+				epic_id: 11,
+				iteration_id: 21,
+				completed_at: stamp(-0.6),
 			}),
 		],
 	};
@@ -477,6 +559,7 @@ function route(db: Db, method: string, path: string, body: unknown, now: number)
 		if (p === "/members") return db.members;
 		if (p === "/workflows") return db.workflows;
 		if (p === "/groups") return db.groups;
+		if (p === "/labels") return db.labels.map((label) => ({ ...label, archived: false }));
 		if (p === "/iterations") return db.iterations.map((it) => withIterationStats(db, it));
 		if (p === "/search/stories") {
 			const terms = parseQuery(url.searchParams.get("query") ?? "");
@@ -512,7 +595,21 @@ function route(db: Db, method: string, path: string, body: unknown, now: number)
 	if (method === "PUT") {
 		if ((m = p.match(/^\/stories\/(\d+)$/))) {
 			const story = findStory(m[1]);
-			Object.assign(story, body as StoryPatch, { updated_at: new Date(now).toISOString() });
+			const { labels, ...fields } = body as StoryPatch;
+			const stamp = new Date(now).toISOString();
+			Object.assign(story, fields, { updated_at: stamp });
+			if (labels) {
+				story.labels = labels.map(({ name }) => {
+					const known = db.labels.find((l) => l.name.toLowerCase() === name.toLowerCase());
+					if (known) return known;
+					const created = { id: db.nextId++, name };
+					db.labels.push(created);
+					return created;
+				});
+			}
+			if (fields.workflow_state_id !== undefined) {
+				story.completed_at = stateType(db, story) === "done" ? (story.completed_at ?? stamp) : null;
+			}
 			return story;
 		}
 		if ((m = p.match(/^\/stories\/(\d+)\/tasks\/(\d+)$/))) {
@@ -549,7 +646,12 @@ function route(db: Db, method: string, path: string, body: unknown, now: number)
 				blocker: false,
 				archived: false,
 				app_url: `https://app.shortcut.com/simulation/story/${id}`,
+				created_at: new Date(now).toISOString(),
 				updated_at: new Date(now).toISOString(),
+				completed_at: null,
+				story_links: [],
+				branches: [],
+				pull_requests: [],
 				description: "",
 				tasks: [],
 				comments: [],

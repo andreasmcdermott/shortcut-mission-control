@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useRef } from "react";
 import { soundBoard } from "./sound.ts";
 
 export type Hue = "amber" | "white" | "green" | "red" | "blue";
@@ -217,6 +217,71 @@ export function Rotary(props: {
 			>
 				<span className="rotary__pointer" />
 			</button>
+		</div>
+	);
+}
+
+const KNOB_SWEEP = 270;
+const KNOB_TRAVEL_PX = 160;
+const KNOB_STEP = 0.05;
+const KNOB_DETENT = 0.04;
+
+/**
+ * A continuous knob running 0 to 1. Drag it up or down, roll the wheel over it, or use the arrow
+ * keys. It clicks into `detent` when turned close to it, and a double click returns it there.
+ */
+export function Knob(props: {
+	label: string;
+	value: number;
+	detent?: number;
+	onChange: (value: number) => void;
+}) {
+	const { label, value, detent, onChange } = props;
+	const drag = useRef<{ y: number; value: number } | null>(null);
+	const turnTo = (next: number, snap = true) => {
+		const clamped = Math.min(1, Math.max(0, next));
+		const settled =
+			snap && detent !== undefined && Math.abs(clamped - detent) < KNOB_DETENT ? detent : clamped;
+		if (settled === value) return;
+		if (settled === detent) soundBoard.play("tick");
+		onChange(settled);
+	};
+	return (
+		<div className="knob">
+			<span className="knob__label">{label}</span>
+			<div
+				className="knob__cap"
+				role="slider"
+				tabIndex={0}
+				aria-label={label}
+				aria-valuemin={0}
+				aria-valuemax={100}
+				aria-valuenow={Math.round(value * 100)}
+				style={{ "--angle": `${(value - 0.5) * KNOB_SWEEP}deg` } as CSSProperties}
+				onMouseDown={keepFocus}
+				onPointerDown={(event) => {
+					event.currentTarget.setPointerCapture(event.pointerId);
+					drag.current = { y: event.clientY, value };
+				}}
+				onPointerMove={(event) => {
+					const from = drag.current;
+					if (from) turnTo(from.value + (from.y - event.clientY) / KNOB_TRAVEL_PX);
+				}}
+				onPointerUp={() => (drag.current = null)}
+				onPointerCancel={() => (drag.current = null)}
+				onWheel={(event) => turnTo(value - event.deltaY / 600, false)}
+				onDoubleClick={() => detent !== undefined && turnTo(detent)}
+				onKeyDown={(event) => {
+					const up = event.key === "ArrowUp" || event.key === "ArrowRight";
+					const down = event.key === "ArrowDown" || event.key === "ArrowLeft";
+					if (!up && !down) return;
+					event.preventDefault();
+					event.stopPropagation();
+					turnTo(value + (up ? KNOB_STEP : -KNOB_STEP), false);
+				}}
+			>
+				<span className="knob__pointer" />
+			</div>
 		</div>
 	);
 }

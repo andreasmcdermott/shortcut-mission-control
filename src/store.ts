@@ -6,6 +6,7 @@ import type {
 	Me,
 	Member,
 	Story,
+	StoryLink,
 	StoryPatch,
 	StorySlim,
 	StoryType,
@@ -43,7 +44,11 @@ export type Screen =
 	| { kind: "story"; id: number }
 	| { kind: "search"; query: string }
 	| { kind: "comment"; storyId: number; text: string }
-	| { kind: "new"; name: string; storyType: StoryType; groupId: string | null };
+	| { kind: "new"; name: string; storyType: StoryType; groupId: string | null }
+	| { kind: "edit"; storyId: number; field: EditableField; text: string }
+	| { kind: "labels"; storyId: number; text: string };
+
+export type EditableField = "name" | "description";
 
 export type Channel = "mywork" | "iterations" | "epics" | "search";
 
@@ -68,6 +73,8 @@ export type ConsoleState = {
 	stories: Record<number, Story>;
 	epicNames: Record<number, string>;
 	iterationNames: Record<number, string>;
+	/** The workspace's label names, loaded the first time the label screen opens. */
+	labels: string[] | null;
 	pending: number;
 	alarm: Alarm | null;
 	keypad: string;
@@ -88,6 +95,7 @@ const INITIAL: ConsoleState = {
 	stories: {},
 	epicNames: {},
 	iterationNames: {},
+	labels: null,
 	pending: 0,
 	alarm: null,
 	keypad: "",
@@ -98,6 +106,8 @@ const MAX_SEARCH_PAGES = 4;
 const MAX_ITERATIONS = 40;
 const MAX_EPIC_TEAMS = 4;
 const KEYPAD_DIGITS = 7;
+const MAX_LINKED_STORIES = 10;
+const MAX_LABEL_SUGGESTIONS = 6;
 
 function faultOf(error: ApiError): Alarm {
 	if (error.status === NO_CARRIER) return { code: "NO CARRIER", message: "RELAY DID NOT ANSWER" };
@@ -122,7 +132,9 @@ export function activeStory(state: ConsoleState): StorySlim | null {
 	const top = state.stack.at(-1);
 	if (!top) return null;
 	if (top.kind === "story") return peekStory(state, top.id);
-	if (top.kind === "comment") return peekStory(state, top.storyId);
+	if (top.kind === "comment" || top.kind === "edit" || top.kind === "labels") {
+		return peekStory(state, top.storyId);
+	}
 	if (top.kind === "stories") return state.lists[sourceKey(top.source)]?.items[top.cursor] ?? null;
 	return null;
 }
@@ -136,6 +148,68 @@ export function peekStory(state: ConsoleState, id: number): StorySlim | null {
 		if (row) return row;
 	}
 	return null;
+}
+
+/** The epic or iteration under the cursor of a list screen, as a story source. */
+function highlightedSource(state: ConsoleState, screen: Screen): Source | null {
+	if (screen.kind === "epics") {
+		const epic = state.epics?.items[screen.cursor];
+		return epic ? { type: "epic", id: epic.id, name: epic.name } : null;
+	}
+	if (screen.kind === "iterations") {
+		const iteration = state.iterations?.items[screen.cursor];
+		return iteration ? { type: "iteration", id: iteration.id, name: iteration.name } : null;
+	}
+	return null;
+}
+
+export type LinkedStory = { relation: string; id: number; story: StorySlim | null };
+
+const otherEnd = (story: StorySlim, link: StoryLink) =>
+	link.subject_id === story.id ? link.object_id : link.subject_id;
+
+/** A story's links, each read from this story's side: "BLOCKED BY", "BLOCKS", and so on. */
+export function linkedStories(state: ConsoleState, story: StorySlim): LinkedStory[] {
+	return story.story_links.map((link) => {
+		const isSubject = link.subject_id === story.id;
+		let relation = "RELATES TO";
+		if (link.verb === "blocks") relation = isSubject ? "BLOCKS" : "BLOCKED BY";
+		else if (link.verb === "duplicates") relation = isSubject ? "DUPLICATES" : "DUPLICATED BY";
+		const id = otherEnd(story, link);
+		return { relation, id, story: peekStory(state, id) };
+	});
+}
+
+/** Workspace labels matching what has been typed, names that start with it first. */
+export function labelSuggestions(state: ConsoleState, text: string): string[] {
+	const needle = text.trim().toLowerCase();
+	if (!needle) return [];
+	const matches = (state.labels ?? []).filter((name) => name.toLowerCase().includes(needle));
+	const startsWith = (name: string) => (name.toLowerCase().startsWith(needle) ? 0 : 1);
+	return matches.toSorted((a, b) => startsWith(a) - startsWith(b)).slice(0, MAX_LABEL_SUGGESTIONS);
+}
+
+export type ScopeSubject =
+	| { kind: "iteration"; iteration: Iteration; stories: StorySlim[] | null }
+	| { kind: "epic"; name: string; stories: StorySlim[] | null };
+
+/**
+ * What the burndown scope should plot: the epic or iteration being browsed or highlighted.
+ * `stories` is null while they are still loading.
+ */
+export function scopeSubject(state: ConsoleState): ScopeSubject | null {
+	const screen = state.stack.findLast(
+		(s) => s.kind === "stories" || s.kind === "epics" || s.kind === "iterations",
+	);
+	if (!screen) return null;
+	const source = screen.kind === "stories" ? screen.source : highlightedSource(state, screen);
+	if (!source || source.type === "mywork" || source.type === "search") return null;
+
+	const list = state.lists[sourceKey(source)];
+	const stories = list && (list.status === "ready" || list.items.length > 0) ? list.items : null;
+	if (source.type === "epic") return { kind: "epic", name: source.name, stories };
+	const iteration = state.iterations?.items.find((it) => it.id === source.id);
+	return iteration ? { kind: "iteration", iteration, stories } : null;
 }
 
 export function rootChannel(state: ConsoleState): Channel | null {
@@ -160,6 +234,8 @@ export class ConsoleStore {
 	private state: ConsoleState = INITIAL;
 	private client: Client | null = null;
 	private states = new Map<number, WorkflowState>();
+	/** Counts writes, so a background refresh that started before one can discard its stale answer. */
+	private writes = 0;
 	private readonly listeners = new Set<() => void>();
 	private readonly deps: {
 		http: (token: string) => Transport;
@@ -312,7 +388,7 @@ export class ConsoleStore {
 			case "mywork": {
 				const source: Source = { type: "mywork" };
 				this.set({ stack: [{ kind: "stories", source, cursor: 0 }] });
-				void this.loadList(source, false);
+				void this.loadList(source);
 				return;
 			}
 			case "iterations":
@@ -359,21 +435,14 @@ export class ConsoleStore {
 		if (top?.kind === "stories") {
 			const story = this.state.lists[sourceKey(top.source)]?.items[top.cursor];
 			if (story) return void this.openStory(story.id);
-		} else if (top?.kind === "epics") {
-			const epic = this.state.epics?.items[top.cursor];
-			if (epic) return this.pushStories({ type: "epic", id: epic.id, name: epic.name });
-		} else if (top?.kind === "iterations") {
-			const iteration = this.state.iterations?.items[top.cursor];
-			if (iteration) {
-				return this.pushStories({ type: "iteration", id: iteration.id, name: iteration.name });
+		} else if (top) {
+			const source = highlightedSource(this.state, top);
+			if (source) {
+				this.push({ kind: "stories", source, cursor: 0 });
+				return void this.loadList(source);
 			}
 		}
 		this.deps.fx("deny");
-	}
-
-	private pushStories(source: Source): void {
-		this.push({ kind: "stories", source, cursor: 0 });
-		void this.loadList(source, false);
 	}
 
 	async openStory(id: number): Promise<void> {
@@ -382,14 +451,37 @@ export class ConsoleStore {
 			return;
 		}
 		this.push({ kind: "story", id });
-		const story = await this.run((c) => c.story(id));
-		if (story) {
-			this.absorb(story);
-			void this.nameParents(story);
-		} else if (!peekStory(this.state, id)) {
+		const story = await this.fetchStory(id);
+		if (!story && !peekStory(this.state, id)) {
 			const top = this.top;
 			if (top?.kind === "story" && top.id === id) this.back();
 		}
+	}
+
+	/** Fetches a full story, then the names and linked stories its screen shows. */
+	private async fetchStory(
+		id: number,
+		options: { quiet?: boolean } = {},
+	): Promise<Story | undefined> {
+		const writes = this.writes;
+		const story = await this.run((c) => c.story(id), options);
+		if (!story || (options.quiet && writes !== this.writes)) return undefined;
+		this.absorb(story);
+		void this.nameParents(story);
+		void this.loadLinked(story);
+		return story;
+	}
+
+	private async loadLinked(story: StorySlim): Promise<void> {
+		const unknown = [...new Set(story.story_links.map((link) => otherEnd(story, link)))]
+			.filter((id) => !peekStory(this.state, id))
+			.slice(0, MAX_LINKED_STORIES);
+		await Promise.all(
+			unknown.map(async (id) => {
+				const linked = await this.run((c) => c.story(id), { quiet: true });
+				if (linked) this.absorb(linked);
+			}),
+		);
 	}
 
 	/** Fetches the epic and iteration names a story screen shows, if not already known. */
@@ -411,12 +503,32 @@ export class ConsoleStore {
 
 	refresh(): void {
 		const top = this.top;
-		if (top?.kind === "stories") void this.loadList(top.source, true);
+		if (top?.kind === "stories") void this.loadList(top.source, { force: true });
 		else if (top?.kind === "epics") void this.loadEpics();
 		else if (top?.kind === "iterations") void this.loadIterations();
-		else if (top?.kind === "story") {
-			void this.run((c) => c.story(top.id)).then((story) => story && this.absorb(story));
-		} else this.deps.fx("deny");
+		else if (top?.kind === "story") void this.fetchStory(top.id);
+		else this.deps.fx("deny");
+	}
+
+	/**
+	 * Quietly reloads what the current screen shows, for the background refresh timer. The
+	 * iteration list is left out: a workspace's full list is large and rarely changes.
+	 */
+	poll(): void {
+		if (this.state.phase !== "ready" || this.state.pending > 0 || this.state.alarm) return;
+		const top = this.top;
+		if (top?.kind === "stories") void this.loadList(top.source, { force: true, quiet: true });
+		else if (top?.kind === "epics") void this.loadEpics({ quiet: true });
+		else if (top?.kind === "story") void this.fetchStory(top.id, { quiet: true });
+	}
+
+	/** Loads the stories of the highlighted epic or iteration ahead of opening it, for the scope. */
+	prefetch(): void {
+		const top = this.top;
+		const source = top && highlightedSource(this.state, top);
+		if (source && !this.state.lists[sourceKey(source)]) {
+			void this.loadList(source, { quiet: true });
+		}
 	}
 
 	keypad(key: string): void {
@@ -447,13 +559,21 @@ export class ConsoleStore {
 		this.set({ lists: { ...this.state.lists, [key]: list } });
 	}
 
-	private async loadList(source: Source, force: boolean): Promise<void> {
+	/** A quiet load shows no loading state, raises no alarm, and keeps the old rows if it fails. */
+	private async loadList(
+		source: Source,
+		options: { force?: boolean; quiet?: boolean } = {},
+	): Promise<void> {
+		const { force = false, quiet = false } = options;
 		const key = sourceKey(source);
 		const cached = this.state.lists[key];
 		if (cached && !force && cached.status !== "error") return;
-		this.setList(key, { status: "loading", items: cached?.items ?? [], more: false });
+		if (!quiet) {
+			this.setList(key, { status: "loading", items: cached?.items ?? [], more: false });
+		}
 
-		const loaded = await this.run(async (client) => {
+		const writes = this.writes;
+		const load = async (client: Client) => {
 			switch (source.type) {
 				case "mywork":
 					return this.searchAll(
@@ -467,8 +587,10 @@ export class ConsoleStore {
 				case "epic":
 					return { items: await client.epicStories(source.id), more: false };
 			}
-		});
+		};
+		const loaded = await this.run(load, { quiet });
 
+		if (quiet && (!loaded || writes !== this.writes)) return;
 		if (!loaded) {
 			this.setList(key, { status: "error", items: [], more: false });
 			return;
@@ -483,7 +605,7 @@ export class ConsoleStore {
 			more: loaded.more,
 		});
 		this.restoreCursors(cursorIds);
-		this.deps.fx("recv");
+		if (!quiet) this.deps.fx("recv");
 	}
 
 	private async searchAll(
@@ -499,14 +621,22 @@ export class ConsoleStore {
 		return { items, more: page.next !== null };
 	}
 
-	private async loadEpics(): Promise<void> {
-		this.set({ epics: { status: "loading", items: this.state.epics?.items ?? [], more: false } });
+	private async loadEpics(options: { quiet?: boolean } = {}): Promise<void> {
+		const { quiet = false } = options;
+		if (!quiet) {
+			this.set({
+				epics: { status: "loading", items: this.state.epics?.items ?? [], more: false },
+			});
+		}
 		const teams = this.myGroups().slice(0, MAX_EPIC_TEAMS);
 		const queries =
 			teams.length > 0
 				? teams.map((g) => `is:started !is:archived team:${g.mention_name}`)
 				: [`is:started !is:archived owner:${this.state.me?.mention_name ?? ""}`];
-		const pages = await this.run((c) => Promise.all(queries.map((q) => c.searchEpics(q))));
+		const pages = await this.run((c) => Promise.all(queries.map((q) => c.searchEpics(q))), {
+			quiet,
+		});
+		if (quiet && !pages) return;
 		if (!pages) {
 			this.set({ epics: { status: "error", items: [], more: false } });
 			return;
@@ -524,7 +654,7 @@ export class ConsoleStore {
 			},
 		});
 		this.clampCursor();
-		this.deps.fx("recv");
+		if (!quiet) this.deps.fx("recv");
 	}
 
 	private async loadIterations(): Promise<void> {
@@ -580,7 +710,7 @@ export class ConsoleStore {
 				const items = this.state.lists[sourceKey(screen.source)]?.items ?? [];
 				const found = items.findIndex((s) => s.id === ids[depth]);
 				const cursor = found >= 0 ? found : Math.max(0, Math.min(items.length - 1, screen.cursor));
-				return { ...screen, cursor };
+				return cursor === screen.cursor ? screen : { ...screen, cursor };
 			}),
 		});
 	}
@@ -615,6 +745,7 @@ export class ConsoleStore {
 			this.deps.fx("deny");
 			return;
 		}
+		this.writes++;
 		this.deps.fx("xmit");
 		const updated = await this.run((c) => c.updateStory(story.id, change));
 		if (updated) {
@@ -663,6 +794,7 @@ export class ConsoleStore {
 			this.deps.fx("deny");
 			return;
 		}
+		this.writes++;
 		this.deps.fx("xmit");
 		const updated = await this.run((c) => c.setTaskComplete(story.id, taskId, !task.complete));
 		const current = this.state.stories[story.id];
@@ -690,6 +822,47 @@ export class ConsoleStore {
 		this.push({ kind: "comment", storyId: story.id, text: "" });
 	}
 
+	/** Opens a prompt holding the story's current title or description. */
+	async composeEdit(field: EditableField): Promise<void> {
+		const story = activeStory(this.state);
+		if (!story || this.top?.kind === "edit") {
+			this.deps.fx("deny");
+			return;
+		}
+		let text = story.name;
+		if (field === "description") {
+			const depth = this.state.stack.length;
+			const full = this.state.stories[story.id] ?? (await this.fetchStory(story.id));
+			const moved = this.state.stack.length !== depth || activeStory(this.state)?.id !== story.id;
+			if (!full || moved) return;
+			text = full.description;
+		}
+		this.push({ kind: "edit", storyId: story.id, field, text });
+	}
+
+	composeLabels(): void {
+		const story = activeStory(this.state);
+		if (!story || this.top?.kind === "labels") {
+			this.deps.fx("deny");
+			return;
+		}
+		this.push({ kind: "labels", storyId: story.id, text: "" });
+		if (this.state.labels) return;
+		void this.run((c) => c.labels(), { quiet: true }).then((all) => {
+			if (!all) return;
+			const names = all.filter((label) => !label.archived).map((label) => label.name);
+			this.set({ labels: names.sort((a, b) => a.localeCompare(b)) });
+		});
+	}
+
+	/** Fills the label prompt with the first suggestion. */
+	completeLabel(): void {
+		const top = this.top;
+		const first = top?.kind === "labels" ? labelSuggestions(this.state, top.text)[0] : undefined;
+		if (top?.kind === "labels" && first) this.replaceTop({ ...top, text: first });
+		else this.deps.fx("deny");
+	}
+
 	composeStory(): void {
 		if (this.state.phase !== "ready" || this.top?.kind === "new") {
 			this.deps.fx("deny");
@@ -708,7 +881,10 @@ export class ConsoleStore {
 		const top = this.top;
 		if (top?.kind === "search" && draft.query !== undefined) {
 			this.replaceTop({ ...top, query: draft.query });
-		} else if (top?.kind === "comment" && draft.text !== undefined) {
+		} else if (
+			(top?.kind === "comment" || top?.kind === "edit" || top?.kind === "labels") &&
+			draft.text !== undefined
+		) {
 			this.replaceTop({ ...top, text: draft.text });
 		} else if (top?.kind === "new") {
 			this.replaceTop({
@@ -735,11 +911,15 @@ export class ConsoleStore {
 			if (!query) return this.deps.fx("deny");
 			const source: Source = { type: "search", query };
 			this.replaceTop({ kind: "stories", source, cursor: 0 });
-			await this.loadList(source, true);
+			await this.loadList(source, { force: true });
 		} else if (top?.kind === "comment") {
 			await this.transmitComment(top);
 		} else if (top?.kind === "new") {
 			await this.transmitStory(top);
+		} else if (top?.kind === "edit") {
+			await this.transmitEdit(top);
+		} else if (top?.kind === "labels") {
+			await this.transmitLabel(top);
 		} else {
 			this.deps.fx("deny");
 		}
@@ -748,6 +928,7 @@ export class ConsoleStore {
 	private async transmitComment(screen: Extract<Screen, { kind: "comment" }>): Promise<void> {
 		const text = screen.text.trim();
 		if (!text) return this.deps.fx("deny");
+		this.writes++;
 		this.deps.fx("xmit");
 		const comment = await this.run((c) => c.addComment(screen.storyId, text));
 		if (!comment) return;
@@ -764,6 +945,41 @@ export class ConsoleStore {
 		this.deps.fx("ack");
 	}
 
+	private async transmitEdit(screen: Extract<Screen, { kind: "edit" }>): Promise<void> {
+		const patch: StoryPatch =
+			screen.field === "name" ? { name: screen.text.trim() } : { description: screen.text };
+		if (patch.name === "") return this.deps.fx("deny");
+		this.writes++;
+		this.deps.fx("xmit");
+		const updated = await this.run((c) => c.updateStory(screen.storyId, patch));
+		if (!updated) return;
+		this.absorb(updated);
+		if (this.top === screen) this.back();
+		this.deps.fx("ack");
+	}
+
+	/** Adds the typed label to the story, or removes it if the story already carries it. */
+	private async transmitLabel(screen: Extract<Screen, { kind: "labels" }>): Promise<void> {
+		const name = screen.text.trim();
+		const story = peekStory(this.state, screen.storyId);
+		if (!name || !story) return this.deps.fx("deny");
+
+		const same = (label: { name: string }) => label.name.toLowerCase() === name.toLowerCase();
+		const current = story.labels.map((label) => ({ name: label.name }));
+		const labels = current.some(same) ? current.filter((l) => !same(l)) : [...current, { name }];
+		this.writes++;
+		this.deps.fx("xmit");
+		const updated = await this.run((c) => c.updateStory(story.id, { labels }));
+		if (!updated) return;
+		this.absorb(updated);
+		const known = this.state.labels;
+		if (known && !known.some((label) => label.toLowerCase() === name.toLowerCase())) {
+			this.set({ labels: [...known, name].sort((a, b) => a.localeCompare(b)) });
+		}
+		if (this.top === screen) this.replaceTop({ ...screen, text: "" });
+		this.deps.fx("ack");
+	}
+
 	private async transmitStory(screen: Extract<Screen, { kind: "new" }>): Promise<void> {
 		const name = screen.name.trim();
 		const me = this.state.me;
@@ -777,6 +993,7 @@ export class ConsoleStore {
 			return this.deps.fx("alarm");
 		}
 
+		this.writes++;
 		this.deps.fx("xmit");
 		const created = await this.run((c) =>
 			c.createStory({
@@ -791,6 +1008,6 @@ export class ConsoleStore {
 		this.set({ stories: { ...this.state.stories, [created.id]: created } });
 		if (this.top === screen) this.replaceTop({ kind: "story", id: created.id });
 		this.deps.fx("ack");
-		void this.loadList({ type: "mywork" }, true);
+		void this.loadList({ type: "mywork" }, { force: true });
 	}
 }

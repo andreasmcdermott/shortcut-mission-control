@@ -3,6 +3,7 @@ import type {
 	Epic,
 	Group,
 	Iteration,
+	Label,
 	Me,
 	Member,
 	NewStory,
@@ -65,6 +66,7 @@ export function createClient(transport: Transport) {
 		workflows: () => get<Workflow[]>("/workflows"),
 		groups: () => get<Group[]>("/groups"),
 		iterations: () => get<Iteration[]>("/iterations"),
+		labels: () => get<(Label & { archived: boolean })[]>("/labels?slim=true"),
 		searchStories: (query: string) => search<StorySlim>("stories", query),
 		searchEpics: (query: string) => search<Epic>("epics", query),
 		/** Follows the `next` link of a search page, which the API returns as a full `/api/v3/...` path. */

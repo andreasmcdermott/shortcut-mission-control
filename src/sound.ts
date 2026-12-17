@@ -1,6 +1,6 @@
 import type { Fx } from "./store.ts";
 
-export type Sound = Fx | "press" | "key" | "tick" | "switch";
+export type Sound = Fx | "press" | "key" | "tick" | "switch" | "degauss";
 
 /** Every console noise is synthesised, so there are no audio files to ship. */
 export class SoundBoard {
@@ -61,6 +61,25 @@ export class SoundBoard {
 		this.tone(ctx, { frequency: options.thump, duration: 0.05, gain: options.gain * 0.6 });
 	}
 
+	/** The mains hum of a degaussing coil dumping its charge, after the relay thunks in. */
+	private degauss(ctx: AudioContext): void {
+		const now = ctx.currentTime;
+		const oscillator = ctx.createOscillator();
+		const filter = ctx.createBiquadFilter();
+		const envelope = ctx.createGain();
+		oscillator.type = "sawtooth";
+		oscillator.frequency.value = 100;
+		filter.type = "lowpass";
+		filter.frequency.value = 420;
+		envelope.gain.setValueAtTime(0.0001, now);
+		envelope.gain.exponentialRampToValueAtTime(0.16, now + 0.03);
+		envelope.gain.exponentialRampToValueAtTime(0.0001, now + 1.3);
+		oscillator.connect(filter).connect(envelope).connect(ctx.destination);
+		oscillator.start(now);
+		oscillator.stop(now + 1.35);
+		this.clack(ctx, { gain: 0.2, cutoff: 900, thump: 70 });
+	}
+
 	play(sound: Sound): void {
 		const ctx = this.audio();
 		if (!ctx) return;
@@ -87,6 +106,8 @@ export class SoundBoard {
 					gain: 0.03,
 					type: "square",
 				});
+			case "degauss":
+				return this.degauss(ctx);
 			case "deny":
 				return this.tone(ctx, { frequency: 140, duration: 0.16, gain: 0.07, type: "sawtooth" });
 			case "alarm":

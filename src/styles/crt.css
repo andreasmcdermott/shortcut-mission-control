@@ -61,7 +61,11 @@
 	height: 100%;
 	padding: 2.6rem 4.4rem 2.4rem;
 	border-radius: 6rem / 5.2rem;
-	background: radial-gradient(ellipse at 50% 45%, var(--ph-bg-hot) 0%, var(--ph-bg) 78%);
+	background:
+		linear-gradient(
+			color-mix(in srgb, var(--ph) calc(var(--tube-lift, 0) * 100%), transparent) 0 100%
+		),
+		radial-gradient(ellipse at 50% 45%, var(--ph-bg-hot) 0%, var(--ph-bg) 78%);
 	box-shadow:
 		0 0 0 0.5rem #0a0a09,
 		0 0 0 0.7rem rgb(255 255 255 / 8%),
@@ -75,6 +79,132 @@
 		0 0 1.3rem color-mix(in srgb, var(--ph-glow) 55%, transparent);
 	overflow: hidden;
 	animation: crt-flicker 5s steps(1, end) infinite;
+}
+
+.crt__tube,
+.crt__roll {
+	position: relative;
+	height: 100%;
+}
+
+.crt__tube {
+	filter: brightness(var(--tube-brightness, 1));
+}
+
+/*
+ * A picture that has lost vertical hold: it slides down by its own height plus the blanking
+ * interval while a second copy follows it in from the top, so the loop has no seam.
+ */
+.crt__roll {
+	--blanking: 5rem;
+}
+
+.crt__roll.is-rolling {
+	animation: crt-roll var(--roll-seconds) linear infinite;
+}
+
+.crt__roll.is-rolling--up {
+	animation-direction: reverse;
+}
+
+.crt__picture--ghost {
+	position: absolute !important;
+	right: 0;
+	bottom: calc(100% + var(--blanking));
+	left: 0;
+	animation: none !important;
+}
+
+@keyframes crt-roll {
+	to {
+		transform: translateY(calc(100% + var(--blanking)));
+	}
+}
+
+/* Years of the same boot banner have left their mark on the phosphor. */
+.crt__burn {
+	position: absolute;
+	top: 6.26rem;
+	left: 4.4rem;
+	margin: 0;
+	color: var(--ph);
+	font: inherit;
+	opacity: 0.045;
+	text-shadow: none;
+	filter: blur(0.05rem);
+	pointer-events: none;
+}
+
+.crt__glass.is-degaussing {
+	animation: crt-degauss-glow 1.3s ease-out;
+}
+
+.is-degaussing .crt__tube {
+	animation: crt-degauss-wobble 1.3s ease-out;
+}
+
+@keyframes crt-degauss-glow {
+	6% {
+		filter: hue-rotate(70deg) saturate(2.2) brightness(1.5);
+	}
+
+	14% {
+		filter: hue-rotate(-60deg) saturate(2) brightness(0.8);
+	}
+
+	24% {
+		filter: hue-rotate(40deg) brightness(1.25);
+	}
+
+	36% {
+		filter: hue-rotate(-25deg);
+	}
+
+	50% {
+		filter: hue-rotate(15deg);
+	}
+
+	66% {
+		filter: hue-rotate(-8deg);
+	}
+
+	100% {
+		filter: none;
+	}
+}
+
+@keyframes crt-degauss-wobble {
+	6% {
+		transform: translate(1.2rem, -0.8rem) rotate(1.2deg) scale(1.04, 0.97);
+	}
+
+	14% {
+		transform: translate(-1rem, 0.7rem) rotate(-1deg) scale(0.97, 1.03);
+	}
+
+	24% {
+		transform: translate(0.8rem, 0.4rem) rotate(0.7deg) scale(1.02, 0.99);
+	}
+
+	36% {
+		transform: translate(-0.6rem, -0.3rem) rotate(-0.5deg);
+	}
+
+	50% {
+		transform: translate(0.4rem, 0.2rem) rotate(0.3deg);
+	}
+
+	66% {
+		transform: translate(-0.2rem, -0.1rem) rotate(-0.15deg);
+	}
+
+	82% {
+		transform: translate(0.1rem, 0);
+	}
+
+	100% {
+		transform: none;
+	}
 }
 
 /* The picture collapses to a line and opens out, as a cold tube does when the yoke powers up. */
@@ -174,6 +304,7 @@
 }
 
 .crt__hints {
+	white-space: pre;
 	min-height: 1.12em;
 	padding-top: 0.5rem;
 	overflow: hidden;
@@ -455,6 +586,55 @@ b.inverse {
 .comment__head b {
 	color: var(--ph);
 	font-weight: normal;
+}
+
+.link-row {
+	display: grid;
+	gap: 0 1ch;
+	width: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	text-decoration: none;
+	text-shadow: inherit;
+	text-transform: uppercase;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.link-row > span {
+	overflow: hidden;
+}
+
+.link-row--story {
+	grid-template-columns: 14ch 8ch 17ch minmax(0, 1fr);
+}
+
+.link-row--code {
+	grid-template-columns: 14ch 8ch minmax(0, 1fr);
+}
+
+.link-row:hover,
+.link-row:focus-visible {
+	background: var(--ph-dim);
+	color: var(--ph-bg);
+	outline: none;
+	text-shadow: none;
+}
+
+.verbatim {
+	text-transform: none;
+}
+
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.2rem 0;
+	margin: 0.3rem 0;
+	text-transform: uppercase;
 }
 
 /* ── Prompts ─────────────────────────────────────────────────────────── */

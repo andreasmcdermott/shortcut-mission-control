@@ -1,11 +1,21 @@
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import {
+	type CSSProperties,
+	type RefObject,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type { StateType, WorkflowState } from "./api/types.ts";
+import { epicTrace, iterationTrace } from "./burndown.ts";
 import { callsign } from "./format.ts";
 import {
 	cx,
 	Gauge,
 	type Hue,
 	Keycap,
+	Knob,
 	Lamp,
 	Panel,
 	PushButton,
@@ -14,7 +24,8 @@ import {
 	TapeDrive,
 	Toggle,
 } from "./hardware.tsx";
-import { hintLine, ScreenContent, screenKey } from "./screens.tsx";
+import { Scope, type ScopeReading } from "./scope.tsx";
+import { BOOT_LINES, hintLine, ScreenContent, screenKey } from "./screens.tsx";
 import { soundBoard } from "./sound.ts";
 import {
 	activeStory,
@@ -22,6 +33,7 @@ import {
 	type ConsoleStore,
 	externalUrl,
 	rootChannel,
+	scopeSubject,
 	sourceKey,
 	workflowOf,
 } from "./store.ts";
@@ -30,10 +42,24 @@ const PHOSPHORS = ["green", "amber", "white", "red"] as const;
 type Phosphor = (typeof PHOSPHORS)[number];
 const PHOSPHOR_LEGENDS = ["GRN", "AMB", "WHT", "RED"];
 
-type Prefs = { phosphor: Phosphor; audio: boolean; deepSpace: boolean };
+type Prefs = {
+	phosphor: Phosphor;
+	audio: boolean;
+	deepSpace: boolean;
+	autoSync: boolean;
+	/** The brightness knob's position, 0 to 1. */
+	brightness: number;
+};
 
 const PREFS_KEY = "mission-console.prefs";
-const DEFAULT_PREFS: Prefs = { phosphor: "green", audio: true, deepSpace: false };
+const KNOB_CENTRE = 0.5;
+const DEFAULT_PREFS: Prefs = {
+	phosphor: "green",
+	audio: true,
+	deepSpace: false,
+	autoSync: true,
+	brightness: KNOB_CENTRE,
+};
 
 function readPrefs(): Prefs {
 	try {
@@ -42,6 +68,11 @@ function readPrefs(): Prefs {
 			phosphor: PHOSPHORS.find((p) => p === stored.phosphor) ?? DEFAULT_PREFS.phosphor,
 			audio: typeof stored.audio === "boolean" ? stored.audio : DEFAULT_PREFS.audio,
 			deepSpace: typeof stored.deepSpace === "boolean" ? stored.deepSpace : DEFAULT_PREFS.deepSpace,
+			autoSync: typeof stored.autoSync === "boolean" ? stored.autoSync : DEFAULT_PREFS.autoSync,
+			brightness:
+				typeof stored.brightness === "number"
+					? Math.min(1, Math.max(0, stored.brightness))
+					: DEFAULT_PREFS.brightness,
 		};
 	} catch {
 		return DEFAULT_PREFS;
@@ -58,6 +89,71 @@ const STATE_HUE: Record<StateType, Hue> = {
 const KEYPAD = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "CLR", "0", "ENTR"];
 const MAX_ESTIMATE_POSITIONS = 9;
 const PRESS_FLASH_MS = 120;
+const POLL_MS = 30_000;
+const POLL_MIN_GAP_MS = 10_000;
+const PREFETCH_DWELL_MS = 600;
+const DEGAUSS_MS = 1400;
+const SCOPE_CAPTION_LENGTH = 22;
+
+/** What the burndown scope shows for the epic or iteration in view. */
+function scopeReading(state: ConsoleState, now: number): ScopeReading | null {
+	const subject = scopeSubject(state);
+	if (!subject) return null;
+	const name = subject.kind === "epic" ? subject.name : subject.iteration.name;
+	const prefix = subject.kind === "epic" ? "EPIC" : "ITER";
+	const caption = `${prefix} ${name}`.toUpperCase().slice(0, SCOPE_CAPTION_LENGTH);
+	const key = `${subject.kind}:${name}`;
+	if (!subject.stories) return { key, caption, readout: "ACQUIRING", trace: null };
+	const trace =
+		subject.kind === "epic"
+			? epicTrace(subject.stories, now)
+			: iterationTrace(subject.stories, subject.iteration, now);
+	if (!trace) return { key, caption, readout: "NO STORIES", trace: null };
+	return { key, caption, readout: `OPEN ${trace.remaining}/${trace.peak}`, trace };
+}
+
+/** How fast and which way the picture rolls for a vertical-hold knob position, or null when locked. */
+function rollOf(vhold: number): { seconds: number; reverse: boolean } | null {
+	const offset = vhold - KNOB_CENTRE;
+	if (offset === 0) return null;
+	return { seconds: 0.6 / Math.abs(offset), reverse: offset < 0 };
+}
+
+function Picture(props: {
+	state: ConsoleState;
+	store: ConsoleStore;
+	tube?: RefObject<HTMLDivElement | null>;
+	ghost?: boolean;
+}) {
+	const { state, store, tube, ghost } = props;
+	const me = state.me;
+	const ready = state.phase === "ready";
+	return (
+		<div
+			className={cx("crt__picture", ghost && "crt__picture--ghost")}
+			aria-hidden={ghost}
+			inert={ghost}
+		>
+			<div className="crt__status">
+				<span>SC-69</span>
+				<span>{me ? `OPERATOR ${callsign(me.name)}` : "NO OPERATOR"}</span>
+				<span>{me?.workspace2.name.toUpperCase()}</span>
+				<span>{state.sim ? "SIMULATION" : ready ? "UPLINK" : "STANDBY"}</span>
+			</div>
+			<div className="crt__content" ref={tube} key={screenKey(state)}>
+				<ScreenContent state={state} store={store} />
+			</div>
+			<div className="crt__hints">{hintLine(state)}</div>
+			{state.alarm && (
+				<div className="crt__alarm" role={ghost ? undefined : "alert"}>
+					<p>MASTER ALARM</p>
+					<p>{state.alarm.code}</p>
+					<p>{state.alarm.message}</p>
+				</div>
+			)}
+		</div>
+	);
+}
 
 /** How far along the selected thing is, 0 to 1, for the panel meter. */
 function progressOf(state: ConsoleState): number | null {
@@ -117,13 +213,34 @@ export function App(props: { store: ConsoleStore }) {
 	const state = useSyncExternalStore(store.subscribe, store.getState);
 	const [prefs, setPrefs] = useState(readPrefs);
 	const [pressed, setPressed] = useState<string | null>(null);
+	const [vhold, setVhold] = useState(KNOB_CENTRE);
+	const [degaussing, setDegaussing] = useState(false);
 	const tube = useRef<HTMLDivElement>(null);
+	const lastPoll = useRef(0);
 	const now = useClock(30_000);
 
 	useEffect(() => {
 		soundBoard.enabled = prefs.audio;
 		localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
 	}, [prefs]);
+
+	const poll = useEffectEvent(() => {
+		if (!prefs.autoSync || document.visibilityState !== "visible") return;
+		if (Date.now() - lastPoll.current < POLL_MIN_GAP_MS) return;
+		lastPoll.current = Date.now();
+		store.poll();
+	});
+
+	useEffect(() => {
+		const timer = setInterval(poll, POLL_MS);
+		document.addEventListener("visibilitychange", poll);
+		window.addEventListener("focus", poll);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", poll);
+			window.removeEventListener("focus", poll);
+		};
+	}, []);
 
 	const ready = state.phase === "ready";
 	const story = activeStory(state);
@@ -135,7 +252,25 @@ export function App(props: { store: ConsoleStore }) {
 	const currentState = states.find((s) => s.id === story?.workflow_state_id);
 	const channel = rootChannel(state);
 	const top = state.stack.at(-1);
-	const composing = top?.kind === "search" || top?.kind === "comment" || top?.kind === "new";
+	const composing =
+		top?.kind === "search" ||
+		top?.kind === "comment" ||
+		top?.kind === "new" ||
+		top?.kind === "edit" ||
+		top?.kind === "labels";
+
+	// Resting on an epic or iteration row long enough fetches its stories, so the scope can plot it.
+	const browsing =
+		top?.kind === "epics"
+			? `epics:${top.cursor}:${state.epics?.items.length ?? 0}`
+			: top?.kind === "iterations"
+				? `iterations:${top.cursor}:${state.iterations?.items.length ?? 0}`
+				: null;
+	useEffect(() => {
+		if (!browsing) return;
+		const timer = setTimeout(() => store.prefetch(), PREFETCH_DWELL_MS);
+		return () => clearTimeout(timer);
+	}, [browsing, store]);
 	const mine = Boolean(story && me && story.owner_ids.includes(me.id));
 	const overdue = Boolean(
 		story?.deadline && currentState?.type !== "done" && new Date(story.deadline) < now,
@@ -159,6 +294,9 @@ export function App(props: { store: ConsoleStore }) {
 		advance: () => void store.stepWorkflowState(1),
 		assign: () => void store.toggleOwnership(),
 		comment: () => store.composeComment(),
+		rename: () => void store.composeEdit("name"),
+		describe: () => void store.composeEdit("description"),
+		labels: () => store.composeLabels(),
 		resync: () => store.refresh(),
 		ext: () => {
 			const url = externalUrl(state);
@@ -242,6 +380,12 @@ export function App(props: { store: ConsoleStore }) {
 				return viaPanel("assign");
 			case "c":
 				return viaPanel("comment");
+			case "w":
+				return viaPanel("rename");
+			case "d":
+				return viaPanel("describe");
+			case "l":
+				return viaPanel("labels");
 			case "r":
 				return viaPanel("resync");
 			case "o":
@@ -271,6 +415,17 @@ export function App(props: { store: ConsoleStore }) {
 	);
 
 	const queue = queueLength(state);
+	const roll = rollOf(vhold);
+	const degauss = () => {
+		soundBoard.play("degauss");
+		setDegaussing(true);
+		setTimeout(() => setDegaussing(false), DEGAUSS_MS);
+	};
+	const tubeStyle = {
+		"--tube-brightness": 0.35 + 1.3 * prefs.brightness,
+		"--tube-lift": Math.max(0, prefs.brightness - KNOB_CENTRE) * 0.3,
+		"--roll-seconds": `${roll?.seconds ?? 0}s`,
+	} as CSSProperties;
 
 	return (
 		<div className="room">
@@ -294,6 +449,21 @@ export function App(props: { store: ConsoleStore }) {
 						<Lamp legend="OVERDUE" hue="amber" on={overdue} blink />
 						<Lamp legend="FAULT" hue="red" on={state.alarm !== null} blink />
 					</Panel>
+					<Panel title="ACCESS KEY" className="access">
+						<PushButton
+							legend="SIM"
+							hue="white"
+							lit={state.sim}
+							disabled={state.phase !== "boot"}
+							onPress={() => void store.startSimulation()}
+						/>
+						<PushButton
+							legend="EJECT"
+							hue="red"
+							disabled={state.phase !== "ready"}
+							onPress={() => store.eject()}
+						/>
+					</Panel>
 					<Panel title="TIMING" className="timing">
 						<Clock />
 					</Panel>
@@ -313,29 +483,26 @@ export function App(props: { store: ConsoleStore }) {
 				<div className="bay">
 					<div className="crt">
 						<div
-							className="crt__glass"
+							className={cx("crt__glass", degaussing && "is-degaussing")}
+							style={tubeStyle}
 							onClick={() =>
 								tube.current?.querySelector<HTMLElement>(".prompt input, .prompt textarea")?.focus()
 							}
 						>
-							<div className="crt__picture">
-								<div className="crt__status">
-									<span>SC-69</span>
-									<span>{me ? `OPERATOR ${callsign(me.name)}` : "NO OPERATOR"}</span>
-									<span>{me?.workspace2.name.toUpperCase()}</span>
-									<span>{state.sim ? "SIMULATION" : ready ? "UPLINK" : "STANDBY"}</span>
+							<pre className="crt__burn" aria-hidden="true">
+								{BOOT_LINES.join("\n")}
+							</pre>
+							<div className="crt__tube">
+								<div
+									className={cx(
+										"crt__roll",
+										roll && "is-rolling",
+										roll?.reverse && "is-rolling--up",
+									)}
+								>
+									<Picture state={state} store={store} tube={tube} />
+									{roll && <Picture state={state} store={store} ghost />}
 								</div>
-								<div className="crt__content" ref={tube} key={screenKey(state)}>
-									<ScreenContent state={state} store={store} />
-								</div>
-								<div className="crt__hints">{hintLine(state)}</div>
-								{state.alarm && (
-									<div className="crt__alarm" role="alert">
-										<p>MASTER ALARM</p>
-										<p>{state.alarm.code}</p>
-										<p>{state.alarm.message}</p>
-									</div>
-								)}
 							</div>
 						</div>
 						<span className="crt__badge">CRT-1</span>
@@ -345,14 +512,31 @@ export function App(props: { store: ConsoleStore }) {
 						<Panel title="TAPE UNIT 1" className="utility__tape">
 							<TapeDrive running={state.pending > 0} />
 						</Panel>
-						<div className="grille" aria-hidden="true" />
-						<Panel title="PHOSPHOR" className="utility__phosphor">
+						<Panel title="SCOPE: WORK REMAINING" className="utility__scope">
+							<Scope reading={scopeReading(state, now.getTime())} />
+						</Panel>
+						<Panel title="TUBE" className="utility__tube">
 							<Rotary
 								label="Phosphor"
 								positions={PHOSPHOR_LEGENDS}
 								index={PHOSPHORS.indexOf(prefs.phosphor)}
 								sweep={150}
 								onSelect={(i) => setPrefs({ ...prefs, phosphor: PHOSPHORS[i] ?? "green" })}
+							/>
+							<Knob
+								label="BRIGHT"
+								value={prefs.brightness}
+								detent={KNOB_CENTRE}
+								onChange={(brightness) => setPrefs({ ...prefs, brightness })}
+							/>
+							<Knob label="V-HOLD" value={vhold} detent={KNOB_CENTRE} onChange={setVhold} />
+							<PushButton
+								className="pb--degauss"
+								legend="DEGAUSS"
+								hue="amber"
+								lit={degaussing}
+								disabled={degaussing}
+								onPress={degauss}
 							/>
 						</Panel>
 						<Panel title="CONSOLE" className="utility__switches">
@@ -368,20 +552,12 @@ export function App(props: { store: ConsoleStore }) {
 								offLabel="DEEP"
 								onToggle={() => setPrefs({ ...prefs, deepSpace: !prefs.deepSpace })}
 							/>
-						</Panel>
-						<Panel title="ACCESS KEY" className="utility__key">
-							<PushButton
-								legend="SIM"
-								hue="white"
-								lit={state.sim}
-								disabled={state.phase !== "boot"}
-								onPress={() => void store.startSimulation()}
-							/>
-							<PushButton
-								legend="EJECT"
-								hue="red"
-								disabled={state.phase !== "ready"}
-								onPress={() => store.eject()}
+							<Toggle
+								label="SYNC"
+								on={prefs.autoSync}
+								onLabel="AUTO"
+								offLabel="MAN"
+								onToggle={() => setPrefs({ ...prefs, autoSync: !prefs.autoSync })}
 							/>
 						</Panel>
 					</div>
@@ -470,8 +646,25 @@ export function App(props: { store: ConsoleStore }) {
 								onSelect={(i) => void store.setEstimate(i === 0 ? null : (scale[i - 1] ?? null))}
 							/>
 						</Panel>
+						<Panel title="AMEND" className="amend">
+							{button("rename", "TITLE", "white", {
+								hint: "W",
+								disabled: !story,
+								lit: top?.kind === "edit" && top.field === "name",
+							})}
+							{button("describe", "DESCR", "white", {
+								hint: "D",
+								disabled: !story,
+								lit: top?.kind === "edit" && top.field === "description",
+							})}
+							{button("labels", "LABELS", "white", {
+								hint: "L",
+								disabled: !story,
+								lit: top?.kind === "labels",
+							})}
+						</Panel>
 						<Panel title="STORY RECALL" className="keypad">
-							<p className="keypad__note">KEY A STORY NUMBER, THEN ENTR</p>
+							<p className="keypad__note">KEY A NUMBER, THEN ENTR</p>
 							<div className="keypad__keys">
 								{KEYPAD.map((key) => (
 									<Keycap

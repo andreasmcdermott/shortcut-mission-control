@@ -1,7 +1,15 @@
 import { expect, test } from "bun:test";
 import { ApiError, type Transport } from "./api/client.ts";
 import { simTransport } from "./api/sim.ts";
-import { activeStory, ConsoleStore, type Fx, type KeyStorage, rootChannel } from "./store.ts";
+import {
+	activeStory,
+	ConsoleStore,
+	type Fx,
+	type KeyStorage,
+	linkedStories,
+	rootChannel,
+	scopeSubject,
+} from "./store.ts";
 
 function memoryStorage(initial: Record<string, string> = {}): KeyStorage & {
 	data: Map<string, string>;
@@ -281,4 +289,155 @@ test("ejecting the key returns the console to the boot screen", async () => {
 	expect(store.getState().phase).toBe("boot");
 	expect(store.getState().me).toBeNull();
 	expect(storage.data.size).toBe(0);
+});
+
+test("a story's title is amended in place", async () => {
+	const { store, fx } = await simulation();
+
+	await store.composeEdit("name");
+	const prompt = store.getState().stack.at(-1);
+	expect(prompt).toMatchObject({
+		kind: "edit",
+		field: "name",
+		text: activeStory(store.getState())?.name,
+	});
+
+	store.edit({ text: "  Calibrate the antenna, again  " });
+	await store.transmit();
+
+	expect(store.getState().stack.at(-1)?.kind).toBe("stories");
+	expect(activeStory(store.getState())?.name).toBe("Calibrate the antenna, again");
+	expect(fx).toContain("ack");
+});
+
+test("an empty title is refused without a request", async () => {
+	const { store, fx } = await simulation();
+	await store.composeEdit("name");
+	store.edit({ text: "   " });
+
+	await store.transmit();
+
+	expect(fx.at(-1)).toBe("deny");
+	expect(store.getState().stack.at(-1)?.kind).toBe("edit");
+});
+
+test("the description prompt opens on the story's current text", async () => {
+	const { store } = await simulation();
+	store.move(2);
+
+	await store.composeEdit("description");
+	const prompt = store.getState().stack.at(-1);
+	const full = store.getState().stories[1961];
+
+	expect(full?.description.length).toBeGreaterThan(0);
+	expect(prompt).toMatchObject({ kind: "edit", field: "description", text: full?.description });
+
+	store.edit({ text: "Burn at 02:14:07." });
+	await store.transmit();
+	expect(store.getState().stories[1961]?.description).toBe("Burn at 02:14:07.");
+});
+
+test("the label prompt completes from the catalogue, adds a label, then removes it", async () => {
+	const { store } = await simulation();
+	const labelNames = () => activeStory(store.getState())?.labels.map((label) => label.name);
+	const before = labelNames() ?? [];
+
+	store.composeLabels();
+	await settled(store);
+	store.edit({ text: "tel" });
+	store.completeLabel();
+	expect(store.getState().stack.at(-1)).toMatchObject({ kind: "labels", text: "telemetry" });
+
+	await store.transmit();
+	expect(labelNames()).toEqual([...before, "telemetry"]);
+	expect(store.getState().stack.at(-1)).toMatchObject({ kind: "labels", text: "" });
+
+	store.edit({ text: "Telemetry" });
+	await store.transmit();
+	expect(labelNames()).toEqual(before);
+});
+
+test("links are read from the open story's side", async () => {
+	const { store } = await simulation();
+
+	await store.openStory(1962);
+	await settled(store);
+	const blocked = store.getState().stories[1962];
+	expect(blocked && linkedStories(store.getState(), blocked)).toMatchObject([
+		{ relation: "BLOCKED BY", id: 1963, story: { id: 1963 } },
+	]);
+
+	await store.openStory(1963);
+	await settled(store);
+	const blocker = store.getState().stories[1963];
+	expect(blocker && linkedStories(store.getState(), blocker)).toMatchObject([
+		{ relation: "BLOCKS", id: 1962 },
+	]);
+});
+
+test("the scope follows the highlighted iteration once its stories are fetched", async () => {
+	const { store } = await simulation();
+	expect(scopeSubject(store.getState())).toBeNull();
+
+	store.channel("iterations");
+	await settled(store);
+	expect(scopeSubject(store.getState())).toMatchObject({ kind: "iteration", stories: null });
+
+	store.prefetch();
+	await settled(store);
+	await Bun.sleep(0);
+	const subject = scopeSubject(store.getState());
+	expect(subject?.kind).toBe("iteration");
+	expect(subject?.stories?.length).toBe(15);
+});
+
+test("a background poll is silent, and a failed one keeps what is on screen", async () => {
+	let down = false;
+	const sim = simTransport({ latencyMs: 0 });
+	const flaky: Transport = (method, path, body) => {
+		if (down) return Promise.reject(new ApiError(0, "offline"));
+		return sim(method, path, body);
+	};
+	const { store, fx } = build({ http: () => flaky });
+	await store.insertKey("good-key");
+	await settled(store);
+	const heard = fx.length;
+	const rows = myWorkIds(store);
+
+	store.poll();
+	await Bun.sleep(5);
+	expect(fx).toHaveLength(heard);
+
+	down = true;
+	store.poll();
+	await Bun.sleep(5);
+	expect(store.getState().alarm).toBeNull();
+	expect(myWorkIds(store)).toEqual(rows);
+	expect(fx).toHaveLength(heard);
+});
+
+test("a poll that started before a write does not overwrite the write", async () => {
+	const sim = simTransport({ latencyMs: 0 });
+	let holdLists = false;
+	const release: (() => void)[] = [];
+	const slow: Transport = async (method, path, body) => {
+		const result = await sim(method, path, body);
+		if (holdLists && method === "GET" && path.startsWith("/search/stories")) {
+			await new Promise<void>((resolve) => release.push(resolve));
+		}
+		return result;
+	};
+	const { store } = build({ http: () => slow });
+	await store.insertKey("good-key");
+	await settled(store);
+
+	holdLists = true;
+	store.poll();
+	await Bun.sleep(5);
+	holdLists = false;
+	await store.setEstimate(8);
+	for (const go of release) go();
+	await Bun.sleep(5);
+
+	expect(activeStory(store.getState())?.estimate).toBe(8);
 });

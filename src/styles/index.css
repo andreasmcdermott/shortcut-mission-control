@@ -106,15 +106,15 @@ body {
 .top {
 	grid-column: 1 / -1;
 	display: grid;
-	grid-template-columns: 34rem minmax(0, 1fr) 21rem 12rem;
-	gap: 2rem;
+	grid-template-columns: 30rem minmax(0, 1fr) 15rem 21rem 12rem;
+	gap: 1.6rem;
 }
 
 .nameplate {
 	display: grid;
 	align-content: center;
 	gap: 0.3rem;
-	padding: 0 2.6rem;
+	padding: 0 2.2rem;
 	border-radius: 0.5rem;
 	color: #16181a;
 	font-family: var(--label-font);
@@ -161,6 +161,12 @@ body {
 	gap: 0.6rem;
 }
 
+.access {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0.8rem;
+}
+
 .timing {
 	display: grid;
 	place-items: center;
@@ -179,32 +185,21 @@ body {
 
 .utility {
 	display: grid;
-	grid-template-columns: 30rem 12rem 19rem 18rem minmax(0, 1fr);
+	grid-template-columns: 22rem 23.4rem minmax(0, 1fr) 18.4rem;
 	gap: 1.2rem;
+}
+
+.utility__tube {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.3rem;
 }
 
 .utility__switches {
 	display: flex;
 	justify-content: space-evenly;
 	align-items: center;
-}
-
-.utility__key {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 0.8rem;
-}
-
-.grille {
-	margin: 1.2rem 0.4rem;
-	border-radius: 0.6rem;
-	background: repeating-linear-gradient(
-		90deg,
-		rgb(0 0 0 / 78%) 0 0.5rem,
-		transparent 0.5rem 1.2rem
-	);
-	box-shadow: inset 0 0.2rem 0.4rem rgb(0 0 0 / 50%);
-	mask-image: linear-gradient(#000, #000);
 }
 
 .deck {
@@ -242,7 +237,7 @@ body {
 
 .deck__bottom {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
+	grid-template-columns: 20rem 9.5rem minmax(0, 1fr);
 	gap: 1.2rem;
 	min-height: 0;
 }
@@ -250,6 +245,12 @@ body {
 .estimate {
 	display: grid;
 	place-items: center;
+}
+
+.amend {
+	display: grid;
+	grid-auto-rows: minmax(0, 1fr);
+	gap: 0.5rem;
 }
 
 .keypad {

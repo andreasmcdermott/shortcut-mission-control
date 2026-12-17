@@ -1,11 +1,13 @@
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import type { Epic, Iteration, Story, StorySlim, StoryType } from "./api/types.ts";
+import type { Epic, Iteration, PullRequest, Story, StorySlim, StoryType } from "./api/types.ts";
 import { callsign, GROUP_HEADING, meter, percent, stamp } from "./format.ts";
 import { cx } from "./hardware.tsx";
 import { parseMarkdown, plainInline } from "./markdown.ts";
 import {
 	type ConsoleState,
 	type ConsoleStore,
+	labelSuggestions,
+	linkedStories,
 	type Loadable,
 	peekStory,
 	type Screen,
@@ -286,6 +288,12 @@ function Description(props: { source: string }) {
 	);
 }
 
+function pullRequestStatus(pr: PullRequest): string {
+	if (pr.merged) return "MERGED";
+	if (pr.closed) return "CLOSED";
+	return pr.draft ? "DRAFT" : "OPEN";
+}
+
 function StoryScreen(props: ScreenProps & { id: number }) {
 	const { state, store, id } = props;
 	const story = peekStory(state, id);
@@ -296,6 +304,7 @@ function StoryScreen(props: ScreenProps & { id: number }) {
 	const iteration = story.iteration_id === null ? null : state.iterationNames[story.iteration_id];
 	const team = state.groups.find((g) => g.id === story.group_id);
 	const owners = story.owner_ids.map((owner) => callsign(state.members[owner]?.profile.name ?? ""));
+	const links = linkedStories(state, story);
 	const comments = full?.comments.filter((c) => !c.deleted && c.text) ?? [];
 	const tasks = full?.tasks.toSorted((a, b) => a.position - b.position) ?? [];
 
@@ -324,6 +333,25 @@ function StoryScreen(props: ScreenProps & { id: number }) {
 				<Field label="UPDATED">{stamp(story.updated_at)}</Field>
 			</dl>
 
+			{links.length > 0 && (
+				<>
+					<Rule>LINKS</Rule>
+					{links.map((link) => (
+						<button
+							key={`${link.relation}:${link.id}`}
+							type="button"
+							className="link-row link-row--story"
+							onClick={() => void store.openStory(link.id)}
+						>
+							<span>{link.relation}</span>
+							<span>{link.id}</span>
+							<span>{link.story ? stateName(state, link.story) : ""}</span>
+							<span>{link.story?.name ?? "RETRIEVING..."}</span>
+						</button>
+					))}
+				</>
+			)}
+
 			<Rule>DESCRIPTION</Rule>
 			{full ? (
 				<Description source={full.description} />
@@ -348,6 +376,38 @@ function StoryScreen(props: ScreenProps & { id: number }) {
 							<span>{String(i + 1).padStart(2, "0")}</span>
 							<span>{plainInline(task.description)}</span>
 						</button>
+					))}
+				</>
+			)}
+
+			{full && (full.pull_requests.length > 0 || full.branches.length > 0) && (
+				<>
+					<Rule>CODE</Rule>
+					{full.pull_requests.map((pr) => (
+						<a
+							key={pr.id}
+							className="link-row link-row--code"
+							href={pr.url}
+							target="_blank"
+							rel="noreferrer"
+						>
+							<span>PR {pr.number}</span>
+							<span>{pullRequestStatus(pr)}</span>
+							<span>{pr.title}</span>
+						</a>
+					))}
+					{full.branches.map((branch) => (
+						<a
+							key={branch.id}
+							className="link-row link-row--code"
+							href={branch.url}
+							target="_blank"
+							rel="noreferrer"
+						>
+							<span>BRANCH</span>
+							<span />
+							<span className="verbatim">{branch.name}</span>
+						</a>
 					))}
 				</>
 			)}
@@ -379,7 +439,11 @@ function StoryScreen(props: ScreenProps & { id: number }) {
 function usePromptFocus<T extends HTMLElement>() {
 	const ref = useRef<T>(null);
 	useEffect(() => {
-		ref.current?.focus();
+		const el = ref.current;
+		el?.focus();
+		if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+			el.setSelectionRange(el.value.length, el.value.length);
+		}
 	}, []);
 	return ref;
 }
@@ -392,13 +456,22 @@ function acknowledgeFromPrompt(store: ConsoleStore, event: KeyboardEvent): boole
 	return true;
 }
 
-function promptKeys(store: ConsoleStore, options: { multiline?: boolean } = {}) {
+/**
+ * Key handling shared by every prompt. `newline` says how a multi-line prompt breaks a line:
+ * "shift" keeps plain Return for transmitting, "plain" needs Ctrl or Cmd held to transmit.
+ */
+function promptKeys(store: ConsoleStore, options: { newline?: "shift" | "plain" } = {}) {
 	return (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
 		if (acknowledgeFromPrompt(store, event)) return;
 		if (event.key === "Escape") {
 			event.preventDefault();
 			store.back();
-		} else if (event.key === "Enter" && !(options.multiline && event.shiftKey)) {
+		} else if (event.key === "Enter") {
+			const transmits =
+				options.newline === "plain"
+					? event.metaKey || event.ctrlKey
+					: !(options.newline === "shift" && event.shiftKey);
+			if (!transmits) return;
 			event.preventDefault();
 			void store.transmit();
 		}
@@ -450,10 +523,122 @@ function CommentScreen(props: ScreenProps & { storyId: number; text: string }) {
 					value={text}
 					rows={8}
 					onChange={(e) => store.edit({ text: e.target.value })}
-					onKeyDown={promptKeys(store, { multiline: true })}
+					onKeyDown={promptKeys(store, { newline: "shift" })}
 				/>
 			</label>
 			<p className="dim">RETURN TRANSMITS. SHIFT+RETURN STARTS A NEW LINE. ESC ABORTS.</p>
+		</>
+	);
+}
+
+function EditScreen(props: ScreenProps & { screen: Extract<Screen, { kind: "edit" }> }) {
+	const { store, screen } = props;
+	const titleRef = usePromptFocus<HTMLInputElement>();
+	const bodyRef = usePromptFocus<HTMLTextAreaElement>();
+	return (
+		<>
+			<h1 className="title">
+				{screen.field === "name" ? "AMEND STORY TITLE" : "AMEND STORY DESCRIPTION"}
+			</h1>
+			<p className="story__ident">
+				<b className="inverse">SC-{screen.storyId}</b>
+			</p>
+			{screen.field === "name" ? (
+				<label className="prompt">
+					<span>TITLE &gt;</span>
+					<input
+						ref={titleRef}
+						value={screen.text}
+						autoComplete="off"
+						onChange={(e) => store.edit({ text: e.target.value })}
+						onKeyDown={promptKeys(store)}
+					/>
+				</label>
+			) : (
+				<>
+					<Rule>MARKDOWN SOURCE</Rule>
+					<label className="prompt prompt--block">
+						<span>&gt;</span>
+						<textarea
+							ref={bodyRef}
+							value={screen.text}
+							rows={Math.max(12, screen.text.split("\n").length + 2)}
+							spellCheck={false}
+							onChange={(e) => store.edit({ text: e.target.value })}
+							onKeyDown={promptKeys(store, { newline: "plain" })}
+						/>
+					</label>
+					<p className="dim">CTRL+RETURN TRANSMITS. ESC ABORTS AND DISCARDS YOUR CHANGES.</p>
+				</>
+			)}
+		</>
+	);
+}
+
+function LabelsScreen(props: ScreenProps & { screen: Extract<Screen, { kind: "labels" }> }) {
+	const { state, store, screen } = props;
+	const ref = usePromptFocus<HTMLInputElement>();
+	const story = peekStory(state, screen.storyId);
+	const suggestions = labelSuggestions(state, screen.text);
+	const submit = promptKeys(store);
+	const toggle = (name: string) => {
+		store.edit({ text: name });
+		void store.transmit();
+	};
+	return (
+		<>
+			<h1 className="title">STORY LABELS</h1>
+			<p className="story__ident">
+				<b className="inverse">SC-{screen.storyId}</b>
+				<span>{story?.name}</span>
+			</p>
+			<Rule>ON THIS STORY</Rule>
+			<p className="chips">
+				{story && story.labels.length > 0 ? (
+					story.labels.map((label) => (
+						<button
+							key={label.id}
+							type="button"
+							className="choice"
+							onClick={() => toggle(label.name)}
+						>
+							{label.name}
+						</button>
+					))
+				) : (
+					<span className="dim">NONE</span>
+				)}
+			</p>
+			<label className="prompt">
+				<span>LABEL &gt;</span>
+				<input
+					ref={ref}
+					value={screen.text}
+					autoComplete="off"
+					spellCheck={false}
+					onChange={(e) => store.edit({ text: e.target.value })}
+					onKeyDown={(event) => {
+						if (event.key === "Tab") {
+							event.preventDefault();
+							store.completeLabel();
+						} else submit(event);
+					}}
+				/>
+			</label>
+			{suggestions.length > 0 && (
+				<p className="chips">
+					<span className="dim">ON FILE:</span>
+					{suggestions.map((name) => (
+						<button key={name} type="button" className="choice" onClick={() => toggle(name)}>
+							{name}
+						</button>
+					))}
+				</p>
+			)}
+			<p className="dim">
+				RETURN ADDS THE LABEL, OR REMOVES IT IF THE STORY ALREADY HAS IT. TAB COMPLETES FROM THE
+				LABELS ON FILE. ESC WHEN DONE.
+			</p>
 		</>
 	);
 }
@@ -516,7 +701,7 @@ function NewStoryScreen(props: ScreenProps & { screen: Extract<Screen, { kind: "
 	);
 }
 
-const BOOT_LINES = [
+export const BOOT_LINES = [
 	"SHORTCUT SC-69 MISSION CONSOLE",
 	"STORY GUIDANCE AND TRACKING SYSTEM   REV 3",
 	"",
@@ -615,24 +800,35 @@ export function ScreenContent(props: ScreenProps) {
 			return <CommentScreen state={state} store={store} storyId={top.storyId} text={top.text} />;
 		case "new":
 			return <NewStoryScreen state={state} store={store} screen={top} />;
+		case "edit":
+			return <EditScreen state={state} store={store} screen={top} />;
+		case "labels":
+			return <LabelsScreen state={state} store={store} screen={top} />;
 	}
 }
 
 export function hintLine(state: ConsoleState): string {
 	if (state.alarm) return "PRESS MASTER ALARM TO RESET";
 	if (state.phase !== "ready") return "";
-	switch (state.stack.at(-1)?.kind) {
+	const top = state.stack.at(-1);
+	switch (top?.kind) {
 		case "stories":
-			return "↑↓ SELECT   RETURN OPEN   [ ] MOVE STATE   T ASSIGN   C COMMENT   ESC BACK";
+			return "↑↓ SELECT  RETURN OPEN  [ ] STATE  T ASSIGN  C COMMENT  W TITLE  L LABELS  ESC BACK";
 		case "epics":
 		case "iterations":
 			return "↑↓ SELECT   RETURN OPEN   R RESYNC   O VIEW IN SHORTCUT";
 		case "story":
-			return "↑↓ SCROLL   [ ] MOVE STATE   T ASSIGN   C COMMENT   O VIEW IN SHORTCUT   ESC BACK";
+			return "↑↓ SCROLL  [ ] STATE  T ASSIGN  C COMMENT  W TITLE  D DESCRIPTION  L LABELS  ESC BACK";
 		case "search":
 		case "comment":
 		case "new":
 			return "RETURN TRANSMIT   ESC ABORT";
+		case "edit":
+			return top.field === "name"
+				? "RETURN TRANSMIT   ESC ABORT"
+				: "CTRL+RETURN TRANSMIT   RETURN NEW LINE   ESC ABORT";
+		case "labels":
+			return "RETURN ADD OR REMOVE   TAB COMPLETE   ESC DONE";
 		case undefined:
 			return "";
 	}
