@@ -19,6 +19,22 @@ At the boot screen, type a [Shortcut API token](https://app.shortcut.com/setting
 and press Return. With no token, choose **RUN THE SIMULATION** (or press the SIM button) to fly
 the console against a built-in fake workspace.
 
+## Deploy to Cloudflare
+
+```sh
+bunx wrangler login   # once
+bun run deploy
+```
+
+This builds the page into `dist/` and deploys it with `src/worker.ts` as a Cloudflare Worker
+named `mission-control` (see `wrangler.jsonc`), reachable at
+`mission-control.<your-subdomain>.workers.dev`. Cloudflare serves the static files itself; the
+Worker only runs the API relay.
+
+The hosted relay is public. It holds no token of its own, so it gives nobody access to a
+workspace, but anyone can send their own token through it. Browsers on other sites cannot,
+because the relay answers no CORS preflight.
+
 ## What the controls do
 
 | Control                    | Key             | Action                                                             |
