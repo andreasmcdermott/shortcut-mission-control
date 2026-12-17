@@ -1,0 +1,44 @@
+{
+	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	"plugins": ["import", "typescript", "oxc", "react"],
+	"options": {
+		"typeAware": true
+	},
+	"env": {
+		"es2024": true,
+		"browser": true
+	},
+	"ignorePatterns": ["**/node_modules"],
+	"rules": {
+		"oxc/no-accumulating-spread": "error",
+		"oxc/const-comparisons": "error",
+		"oxc/only-used-in-recursion": "error",
+		"no-unused-vars": "error",
+		"no-unused-expressions": "warn",
+		"no-debugger": "error",
+		"@typescript-eslint/consistent-type-definitions": ["error", "type"],
+		"@typescript-eslint/no-inferrable-types": "error",
+		"@typescript-eslint/triple-slash-reference": "warn",
+		"no-else-return": "error",
+		"prefer-const": "error",
+		"default-case-last": "error",
+		"@typescript-eslint/no-floating-promises": "error",
+		"@typescript-eslint/no-misused-promises": "error",
+		"@typescript-eslint/switch-exhaustiveness-check": "error",
+		"@typescript-eslint/no-misused-spread": "error",
+		"@typescript-eslint/await-thenable": "warn",
+		"@typescript-eslint/no-array-delete": "error",
+		"@typescript-eslint/no-base-to-string": "warn",
+		"@typescript-eslint/no-duplicate-type-constituents": "warn",
+		"@typescript-eslint/no-for-in-array": "error",
+		"@typescript-eslint/no-implied-eval": "error",
+		"@typescript-eslint/no-meaningless-void-operator": "error",
+		"@typescript-eslint/no-redundant-type-constituents": "warn",
+		"@typescript-eslint/no-unsafe-unary-minus": "error",
+		"@typescript-eslint/no-useless-default-assignment": "warn",
+		"@typescript-eslint/require-array-sort-compare": "error",
+		"@typescript-eslint/restrict-template-expressions": "warn",
+		"@typescript-eslint/unbound-method": "warn",
+		"react-hooks/exhaustive-deps": "error"
+	}
+}

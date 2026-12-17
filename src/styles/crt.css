@@ -1,0 +1,537 @@
+[data-phosphor="green"] {
+	--ph: #62ff9a;
+	--ph-dim: #2fa862;
+	--ph-bg: #020d06;
+	--ph-bg-hot: #0a2916;
+	--ph-glow: rgb(60 255 130 / 60%);
+}
+
+[data-phosphor="amber"] {
+	--ph: #ffbb42;
+	--ph-dim: #b87a1e;
+	--ph-bg: #0d0701;
+	--ph-bg-hot: #2b1a05;
+	--ph-glow: rgb(255 160 30 / 60%);
+}
+
+[data-phosphor="white"] {
+	--ph: #dfeeff;
+	--ph-dim: #8498b3;
+	--ph-bg: #04070b;
+	--ph-bg-hot: #121c29;
+	--ph-glow: rgb(150 200 255 / 55%);
+}
+
+/* The inverse tube: a lit red raster with pale linework. */
+[data-phosphor="red"] {
+	--ph: #ffe9e2;
+	--ph-dim: #f3aba0;
+	--ph-bg: #6d0d19;
+	--ph-bg-hot: #b4212f;
+	--ph-glow: rgb(255 210 200 / 55%);
+}
+
+.crt {
+	position: relative;
+	min-height: 0;
+	padding: 2.6rem 3rem 3.4rem;
+	border-radius: 3rem;
+	background:
+		linear-gradient(170deg, rgb(255 255 255 / 9%), transparent 30%),
+		linear-gradient(#34352f, #1a1b18);
+	box-shadow:
+		inset 0 0.2rem 0 rgb(255 255 255 / 14%),
+		inset 0 -0.6rem 1rem rgb(0 0 0 / 55%),
+		0 0.2rem 0 rgb(255 255 255 / 30%),
+		0 0 0 0.2rem #0c0c0b;
+}
+
+.crt__badge {
+	position: absolute;
+	bottom: 0.9rem;
+	left: 50%;
+	color: var(--engrave-dim);
+	font: 600 1.05rem/1 var(--label-font);
+	letter-spacing: 0.3em;
+	transform: translateX(-50%);
+}
+
+.crt__glass {
+	position: relative;
+	height: 100%;
+	padding: 2.6rem 4.4rem 2.4rem;
+	border-radius: 6rem / 5.2rem;
+	background: radial-gradient(ellipse at 50% 45%, var(--ph-bg-hot) 0%, var(--ph-bg) 78%);
+	box-shadow:
+		0 0 0 0.5rem #0a0a09,
+		0 0 0 0.7rem rgb(255 255 255 / 8%),
+		inset 0 0 6rem rgb(0 0 0 / 85%);
+	color: var(--ph);
+	font:
+		2.15rem/1.12 "VT323",
+		monospace;
+	text-shadow:
+		0 0 0.25rem var(--ph-glow),
+		0 0 1.3rem color-mix(in srgb, var(--ph-glow) 55%, transparent);
+	overflow: hidden;
+	animation: crt-flicker 5s steps(1, end) infinite;
+}
+
+/* The picture collapses to a line and opens out, as a cold tube does when the yoke powers up. */
+.crt__picture {
+	position: relative;
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr) auto;
+	height: 100%;
+	animation: crt-power-on 0.7s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+@keyframes crt-power-on {
+	0% {
+		filter: brightness(6);
+		transform: scale(0.02, 0.004);
+	}
+
+	45% {
+		filter: brightness(3);
+		transform: scale(1, 0.004);
+	}
+
+	100% {
+		filter: none;
+		transform: none;
+	}
+}
+
+/* Scanlines, a dark vignette, and a window reflecting off the top-left of the glass. */
+.crt__glass::before {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	background:
+		linear-gradient(125deg, rgb(255 255 255 / 9%) 0%, rgb(255 255 255 / 2%) 22%, transparent 34%),
+		radial-gradient(ellipse at 50% 50%, transparent 55%, rgb(0 0 0 / 55%) 100%),
+		repeating-linear-gradient(rgb(0 0 0 / 0%) 0 0.14rem, rgb(0 0 0 / 22%) 0.14rem 0.28rem);
+	content: "";
+	pointer-events: none;
+}
+
+/* The slow bright band of a raster refreshing just out of sync with the eye. */
+.crt__glass::after {
+	position: absolute;
+	right: 0;
+	left: 0;
+	z-index: 6;
+	height: 9rem;
+	background: linear-gradient(transparent, rgb(255 255 255 / 4%) 50%, transparent);
+	content: "";
+	pointer-events: none;
+	animation: crt-band 7s linear infinite;
+}
+
+@keyframes crt-band {
+	from {
+		top: -9rem;
+	}
+
+	to {
+		top: 100%;
+	}
+}
+
+@keyframes crt-flicker {
+	0%,
+	100% {
+		filter: none;
+	}
+
+	47% {
+		filter: brightness(0.94);
+	}
+
+	48% {
+		filter: brightness(1.04);
+	}
+
+	49% {
+		filter: none;
+	}
+}
+
+.crt__status,
+.crt__hints {
+	display: flex;
+	justify-content: space-between;
+	gap: 2ch;
+	color: var(--ph-dim);
+	white-space: nowrap;
+}
+
+.crt__status {
+	padding-bottom: 0.3rem;
+	border-bottom: 0.15rem solid var(--ph-dim);
+	margin-bottom: 0.8rem;
+}
+
+.crt__hints {
+	min-height: 1.12em;
+	padding-top: 0.5rem;
+	overflow: hidden;
+}
+
+.crt__content {
+	min-height: 0;
+	overflow-y: auto;
+	scrollbar-width: none;
+	animation: crt-draw 0.32s steps(14, end) both;
+}
+
+@keyframes crt-draw {
+	from {
+		clip-path: inset(0 0 100% 0);
+	}
+
+	to {
+		clip-path: inset(0 0 0 0);
+	}
+}
+
+.crt__content :where(p, pre, h1, h3, dl, dd, blockquote) {
+	margin: 0;
+	font: inherit;
+}
+
+.crt__content ::selection {
+	background: var(--ph);
+	color: var(--ph-bg);
+	text-shadow: none;
+}
+
+.dim {
+	color: var(--ph-dim);
+}
+
+.inverse,
+.row.is-selected {
+	background: var(--ph);
+	box-shadow: 0 0 1.2rem color-mix(in srgb, var(--ph-glow) 60%, transparent);
+	color: var(--ph-bg);
+	text-shadow: none;
+}
+
+b.inverse {
+	padding: 0 1ch;
+	font-weight: normal;
+}
+
+.blink {
+	animation: crt-blink 1s steps(1, end) infinite;
+}
+
+@keyframes crt-blink {
+	50% {
+		opacity: 0;
+	}
+}
+
+.title {
+	display: flex;
+	justify-content: space-between;
+	gap: 2ch;
+	margin-bottom: 0.4rem;
+	font-size: 1.5em;
+	line-height: 1;
+	text-transform: uppercase;
+}
+
+.title__count {
+	flex: none;
+	align-self: flex-end;
+	color: var(--ph-dim);
+	font-size: calc(1em / 1.5);
+}
+
+.rule {
+	display: flex;
+	align-items: center;
+	gap: 1ch;
+	margin: 0.5rem 0 0.1rem;
+	color: var(--ph-dim);
+}
+
+.rule i {
+	flex: 1;
+	border-top: 0.15rem dashed var(--ph-dim);
+}
+
+/* ── Lists ───────────────────────────────────────────────────────────── */
+
+.row {
+	display: grid;
+	gap: 0 1ch;
+	text-transform: uppercase;
+	white-space: nowrap;
+	cursor: default;
+	animation: crt-appear 1ms both;
+}
+
+.row > span {
+	overflow: hidden;
+}
+
+.row--story {
+	grid-template-columns: 1ch 7ch 1ch 17ch 2ch minmax(0, 1fr) 14ch;
+}
+
+.row--epic {
+	grid-template-columns: 1ch minmax(0, 1fr) 16ch 4ch 7ch;
+}
+
+.row--iteration {
+	grid-template-columns: 1ch 6ch minmax(0, 1fr) 11ch 12ch 4ch;
+}
+
+.row--head {
+	color: var(--ph-dim);
+	animation: none;
+}
+
+.meter {
+	letter-spacing: 0;
+}
+
+.flag {
+	margin-right: 1ch;
+	padding: 0 0.5ch;
+	border: 0.15rem solid currentcolor;
+	font-weight: normal;
+	line-height: 0.9;
+}
+
+@keyframes crt-appear {
+	from {
+		opacity: 0;
+	}
+
+	to {
+		opacity: 1;
+	}
+}
+
+/* ── Story ───────────────────────────────────────────────────────────── */
+
+.story__ident {
+	display: flex;
+	align-items: center;
+	gap: 2ch;
+	text-transform: uppercase;
+}
+
+.story__name {
+	margin: 0.5rem 0 0.7rem;
+	font-size: 1.6em;
+	line-height: 0.95;
+	text-transform: uppercase;
+}
+
+.fields {
+	display: grid;
+	grid-template-columns: 10ch minmax(0, 1fr) 10ch minmax(0, 1fr);
+	gap: 0 1ch;
+	text-transform: uppercase;
+}
+
+.fields--single {
+	grid-template-columns: 10ch minmax(0, 1fr);
+	margin: 0.6rem 0;
+}
+
+.fields dt {
+	color: var(--ph-dim);
+}
+
+.fields dd {
+	overflow: hidden;
+	text-overflow: clip;
+	white-space: nowrap;
+}
+
+.prose {
+	overflow-wrap: anywhere;
+}
+
+.prose > * + * {
+	margin-top: 0.6rem;
+}
+
+.prose > .bullet + .bullet {
+	margin-top: 0;
+}
+
+.prose h3 {
+	text-decoration: underline;
+	text-transform: uppercase;
+	text-underline-offset: 0.2em;
+}
+
+.prose .bullet {
+	padding-left: 2ch;
+	text-indent: -2ch;
+}
+
+.prose .bullet::before {
+	content: "- ";
+}
+
+.prose pre {
+	padding: 0.3rem 2ch;
+	border-left: 0.2rem solid var(--ph-dim);
+	color: var(--ph-dim);
+	white-space: pre-wrap;
+}
+
+.prose blockquote {
+	padding-left: 2ch;
+	border-left: 0.2rem solid var(--ph-dim);
+}
+
+.task,
+.choice {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-shadow: inherit;
+	cursor: pointer;
+}
+
+.task {
+	display: grid;
+	grid-template-columns: 3ch 2ch minmax(0, 1fr);
+	gap: 0 1ch;
+	width: 100%;
+	text-align: left;
+}
+
+.task:hover,
+.task:focus-visible,
+.choice:hover,
+.choice:focus-visible {
+	background: var(--ph-dim);
+	color: var(--ph-bg);
+	outline: none;
+	text-shadow: none;
+}
+
+.task[aria-pressed="true"] {
+	color: var(--ph-dim);
+}
+
+.choice {
+	margin-right: 1ch;
+	text-transform: inherit;
+	padding: 0 1ch;
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+.choice.inverse {
+	background: var(--ph);
+	color: var(--ph-bg);
+	text-decoration: none;
+}
+
+.comment {
+	margin-top: 0.5rem;
+}
+
+.comment__head {
+	display: flex;
+	gap: 2ch;
+	color: var(--ph-dim);
+}
+
+.comment__head b {
+	color: var(--ph);
+	font-weight: normal;
+}
+
+/* ── Prompts ─────────────────────────────────────────────────────────── */
+
+.prompt {
+	display: flex;
+	gap: 1ch;
+	margin: 0.6rem 0;
+}
+
+.prompt span {
+	flex: none;
+}
+
+.prompt input,
+.prompt textarea {
+	flex: 1;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	border-bottom: 0.15rem dashed var(--ph-dim);
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-shadow: inherit;
+	caret-color: var(--ph);
+	caret-shape: block;
+	outline: none;
+	resize: none;
+}
+
+.prompt--block textarea {
+	border-bottom: 0;
+}
+
+.boot__line {
+	animation: crt-appear 1ms both;
+}
+
+.boot p {
+	white-space: pre-wrap;
+}
+
+/* ── Master alarm overlay ────────────────────────────────────────────── */
+
+.crt__alarm {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	z-index: 4;
+	min-width: 44ch;
+	max-width: 70ch;
+	padding: 1.2rem 3ch;
+	border: 0.5rem double var(--ph);
+	background: var(--ph-bg);
+	box-shadow: 0 0 3rem var(--ph-glow);
+	text-align: center;
+	text-transform: uppercase;
+	transform: translate(-50%, -50%);
+}
+
+.crt__alarm p {
+	margin: 0;
+}
+
+.crt__alarm p:first-child {
+	margin-bottom: 0.6rem;
+	background: var(--ph);
+	color: var(--ph-bg);
+	font-size: 1.5em;
+	text-shadow: none;
+	animation: crt-alarm 0.9s steps(1, end) infinite;
+}
+
+@keyframes crt-alarm {
+	50% {
+		background: none;
+		color: var(--ph);
+	}
+}

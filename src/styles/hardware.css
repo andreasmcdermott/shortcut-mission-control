@@ -1,0 +1,651 @@
+.hue-amber {
+	--hue: #ffa51e;
+	--hue-hot: #ffe7a8;
+}
+
+.hue-white {
+	--hue: #f1ecd6;
+	--hue-hot: #fff;
+}
+
+.hue-green {
+	--hue: #4fe06a;
+	--hue-hot: #d6ffd2;
+}
+
+.hue-red {
+	--hue: #ff3b2b;
+	--hue-hot: #ffc4b4;
+}
+
+.hue-blue {
+	--hue: #4fb0ff;
+	--hue-hot: #d8eeff;
+}
+
+/* ── Panel ───────────────────────────────────────────────────────────── */
+
+.panel {
+	position: relative;
+	min-width: 0;
+	min-height: 0;
+	padding: 2.9rem 1.2rem 1.1rem;
+	border-radius: 0.6rem;
+	background:
+		radial-gradient(
+			circle at 1rem 1rem,
+			#8a8a84 0 0.26rem,
+			#0a0a09 0.3rem 0.4rem,
+			transparent 0.44rem
+		),
+		radial-gradient(
+			circle at calc(100% - 1rem) 1rem,
+			#8a8a84 0 0.26rem,
+			#0a0a09 0.3rem 0.4rem,
+			transparent 0.44rem
+		),
+		linear-gradient(#1f201d, #141513);
+	box-shadow:
+		inset 0 0 0 0.1rem #000,
+		inset 0 0.2rem 0 rgb(255 255 255 / 6%),
+		0 0.15rem 0 rgb(255 255 255 / 30%),
+		0 -0.1rem 0 rgb(0 0 0 / 35%);
+}
+
+.panel__title {
+	position: absolute;
+	top: 0.55rem;
+	left: 2.2rem;
+	right: 2.2rem;
+	display: flex;
+	align-items: center;
+	gap: 0.8rem;
+	margin: 0;
+	color: var(--engrave);
+	font: 600 1.1rem/1 var(--label-font);
+	letter-spacing: 0.22em;
+	white-space: nowrap;
+}
+
+.panel__title::after {
+	flex: 1;
+	height: 0.1rem;
+	background: var(--engrave-dim);
+	content: "";
+	opacity: 0.6;
+}
+
+/* ── Illuminated push button ─────────────────────────────────────────── */
+
+.pb {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	padding: 0.5rem 0.5rem 0.25rem;
+	border: 0;
+	border-radius: 0.5rem;
+	background: linear-gradient(#090909, #1a1a18);
+	box-shadow:
+		inset 0 0.2rem 0.4rem #000,
+		0 0.1rem 0 rgb(255 255 255 / 10%);
+	cursor: pointer;
+}
+
+.pb__cap {
+	flex: 1;
+	display: grid;
+	place-items: center;
+	min-height: 0;
+	padding: 0.2rem;
+	border-radius: 0.35rem;
+	background: linear-gradient(
+		color-mix(in oklab, var(--hue) 38%, #8d8a7e),
+		color-mix(in oklab, var(--hue) 30%, #5e5c54)
+	);
+	box-shadow:
+		inset 0 0.15rem 0 rgb(255 255 255 / 30%),
+		inset 0 -0.3rem 0.4rem rgb(0 0 0 / 30%),
+		0 0.4rem 0 #040404,
+		0 0.6rem 0.5rem rgb(0 0 0 / 60%);
+	transform: translateY(-0.25rem);
+	transition:
+		transform 50ms ease-out,
+		box-shadow 50ms ease-out,
+		background 140ms;
+}
+
+.pb__legend {
+	display: flex;
+	flex-direction: column;
+	color: rgb(12 12 10 / 82%);
+	font: 700 1.3rem/1.05 var(--label-font);
+	letter-spacing: 0.07em;
+	text-align: center;
+}
+
+.pb.is-lit .pb__cap {
+	background: radial-gradient(ellipse at 50% 42%, var(--hue-hot) 0%, var(--hue) 72%);
+	box-shadow:
+		inset 0 0.15rem 0 rgb(255 255 255 / 55%),
+		inset 0 -0.3rem 0.4rem rgb(0 0 0 / 12%),
+		0 0.4rem 0 #040404,
+		0 0 1.4rem color-mix(in srgb, var(--hue) 75%, transparent),
+		0 0 4.5rem color-mix(in srgb, var(--hue) 35%, transparent);
+}
+
+.pb:active:not(:disabled) .pb__cap,
+.pb.is-pressed:not(:disabled) .pb__cap {
+	box-shadow:
+		inset 0 0.15rem 0 rgb(255 255 255 / 20%),
+		inset 0 -0.2rem 0.4rem rgb(0 0 0 / 35%),
+		0 0.05rem 0 #040404;
+	transform: translateY(0.1rem);
+}
+
+.pb.is-lit:active .pb__cap,
+.pb.is-lit.is-pressed .pb__cap {
+	box-shadow:
+		inset 0 0.15rem 0 rgb(255 255 255 / 40%),
+		0 0.05rem 0 #040404,
+		0 0 1.2rem color-mix(in srgb, var(--hue) 70%, transparent);
+}
+
+.pb.is-blink .pb__cap,
+.lamp.is-blink {
+	animation: lamp-blink 0.9s steps(1, end) infinite;
+}
+
+.pb:disabled {
+	cursor: not-allowed;
+}
+
+.pb:disabled .pb__cap {
+	background: linear-gradient(
+		color-mix(in oklab, var(--hue) 14%, #46453f),
+		color-mix(in oklab, var(--hue) 10%, #2f2e2a)
+	);
+}
+
+.pb:disabled .pb__legend {
+	color: rgb(0 0 0 / 55%);
+}
+
+.pb:focus-visible,
+.keycap:focus-visible,
+.toggle:focus-visible,
+.rotary button:focus-visible {
+	outline: 0.25rem solid #7fd4ff;
+	outline-offset: 0.2rem;
+}
+
+.pb__hint {
+	height: 1.4rem;
+	margin-top: 0.3rem;
+	color: #b3ae9c;
+	font: 600 1.1rem/1.4rem var(--label-font);
+	letter-spacing: 0.14em;
+	text-align: center;
+}
+
+.pb--state .pb__legend {
+	font-size: 1.15rem;
+	letter-spacing: 0.02em;
+	text-wrap: balance;
+	overflow-wrap: break-word;
+}
+
+.pb--state .pb__cap {
+	overflow: hidden;
+}
+
+.controls .pb__legend {
+	font-size: 1.15rem;
+	letter-spacing: 0.04em;
+}
+
+.pb--alarm {
+	padding: 0.8rem 0.8rem 0.9rem;
+	border-radius: 0.8rem;
+}
+
+.pb--alarm .pb__legend {
+	font-size: 1.6rem;
+}
+
+@keyframes lamp-blink {
+	50% {
+		box-shadow: none;
+		filter: brightness(0.42) saturate(0.55);
+	}
+}
+
+/* ── Annunciator lamp ────────────────────────────────────────────────── */
+
+.lamp {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	border-radius: 0.3rem;
+	background: linear-gradient(
+		color-mix(in oklab, var(--hue) 16%, #4b4a44),
+		color-mix(in oklab, var(--hue) 12%, #34332f)
+	);
+	box-shadow:
+		inset 0 0 0 0.2rem #080808,
+		inset 0 0.5rem 0.5rem rgb(255 255 255 / 8%);
+	color: rgb(0 0 0 / 62%);
+	font: 700 1.25rem/1.05 var(--label-font);
+	letter-spacing: 0.1em;
+	text-align: center;
+}
+
+.lamp.is-on {
+	background: radial-gradient(ellipse at 50% 45%, var(--hue-hot), var(--hue) 75%);
+	box-shadow:
+		inset 0 0 0 0.2rem #080808,
+		0 0 1.4rem color-mix(in srgb, var(--hue) 70%, transparent),
+		0 0 4rem color-mix(in srgb, var(--hue) 30%, transparent);
+	color: rgb(0 0 0 / 88%);
+}
+
+/* ── Segment readout ─────────────────────────────────────────────────── */
+
+.seg {
+	--seg: #ff8a2a;
+	--seg-glow: rgb(255 110 20 / 80%);
+	--seg-ghost: rgb(255 130 50 / 9%);
+	--seg-glass: #170802;
+
+	display: grid;
+	justify-items: center;
+	gap: 0.6rem;
+}
+
+.seg--green {
+	--seg: #74ff94;
+	--seg-glow: rgb(60 255 110 / 70%);
+	--seg-ghost: rgb(110 255 140 / 8%);
+	--seg-glass: #04130a;
+}
+
+.seg__window {
+	position: relative;
+	padding: 0.8rem 1rem;
+	border-radius: 0.3rem;
+	background: linear-gradient(#000, var(--seg-glass));
+	box-shadow:
+		inset 0 0.3rem 0.7rem #000,
+		0 0.1rem 0 rgb(255 255 255 / 18%),
+		0 0 0 0.2rem #050505;
+	font:
+		2.8rem/1 "DSEG7",
+		monospace;
+	white-space: pre;
+}
+
+.seg__ghost {
+	color: var(--seg-ghost);
+}
+
+.seg__value {
+	position: absolute;
+	inset: 0.8rem 1rem;
+	color: var(--seg);
+	text-shadow: 0 0 0.7rem var(--seg-glow);
+}
+
+.seg__value.is-blink {
+	animation: seg-blink 0.7s steps(1, end) infinite;
+}
+
+@keyframes seg-blink {
+	50% {
+		opacity: 0.25;
+	}
+}
+
+.seg__label {
+	color: var(--engrave);
+	font: 600 1rem/1 var(--label-font);
+	letter-spacing: 0.2em;
+}
+
+/* ── Panel meter ─────────────────────────────────────────────────────── */
+
+.gauge {
+	width: 14rem;
+	border-radius: 0.5rem;
+	background: linear-gradient(#f4eed8, #ddd5ba);
+	box-shadow:
+		inset 0 0 0 0.25rem #0a0a09,
+		inset 0 0.6rem 1rem rgb(0 0 0 / 25%),
+		0 0.1rem 0 rgb(255 255 255 / 18%);
+	overflow: hidden;
+}
+
+.gauge svg {
+	display: block;
+	width: 100%;
+}
+
+.gauge__arc {
+	fill: none;
+	stroke: #1b1b19;
+	stroke-width: 1.5;
+}
+
+.gauge__arc--go {
+	stroke: #2f9e48;
+	stroke-width: 5;
+}
+
+.gauge__tick {
+	stroke: #1b1b19;
+	stroke-width: 1;
+}
+
+.gauge__tick--major {
+	stroke-width: 2;
+}
+
+.gauge__number,
+.gauge__caption {
+	fill: #1b1b19;
+	font-family: var(--label-font);
+	font-weight: 600;
+	text-anchor: middle;
+}
+
+.gauge__number {
+	font-size: 11px;
+}
+
+.gauge__caption {
+	font-size: 9px;
+	letter-spacing: 0.22em;
+}
+
+.gauge__needle {
+	transform-box: view-box;
+	transform-origin: 100px 108px;
+	transition: transform 0.9s cubic-bezier(0.3, 1.55, 0.5, 1);
+}
+
+.gauge__needle line {
+	stroke: #c4311c;
+	stroke-linecap: round;
+	stroke-width: 2.2;
+}
+
+.gauge__hub {
+	fill: #141412;
+}
+
+/* ── Rotary selector ─────────────────────────────────────────────────── */
+
+.rotary {
+	--size: 17rem;
+
+	position: relative;
+	width: var(--size);
+	height: var(--size);
+}
+
+.utility__phosphor .rotary {
+	--size: 12.5rem;
+
+	margin: 1.2rem auto 0;
+}
+
+.utility__phosphor .rotary__mark {
+	font-size: 1.25rem;
+}
+
+.rotary__mark {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 4rem;
+	height: 2.2rem;
+	margin: -1.1rem 0 0 -2rem;
+	border: 0;
+	background: none;
+	color: var(--engrave-dim);
+	font: 700 1.5rem/2.2rem var(--label-font);
+	letter-spacing: 0.08em;
+	cursor: pointer;
+	transform: rotate(var(--angle)) translateY(calc(var(--size) * -0.44))
+		rotate(calc(var(--angle) * -1));
+}
+
+.rotary__mark:hover:not(:disabled) {
+	color: var(--engrave);
+}
+
+.rotary__mark.is-set {
+	color: #ffd27a;
+	text-shadow: 0 0 0.8rem rgb(255 170 40 / 80%);
+}
+
+.rotary__knob {
+	position: absolute;
+	inset: 23%;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background:
+		radial-gradient(circle, #3b3b37 0 52%, transparent 53%),
+		repeating-conic-gradient(#0e0e0d 0 5deg, #36362f 5deg 10deg);
+	box-shadow:
+		0 0.8rem 1.2rem rgb(0 0 0 / 75%),
+		0 0 0 0.3rem #070707,
+		inset 0 0.2rem 0.2rem rgb(255 255 255 / 12%);
+	cursor: pointer;
+}
+
+.rotary__pointer {
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	background: radial-gradient(circle at 50% 35%, rgb(255 255 255 / 14%), transparent 45%);
+	transform: rotate(var(--angle));
+	transition: transform 0.28s cubic-bezier(0.3, 1.5, 0.6, 1);
+}
+
+.rotary__pointer::after {
+	position: absolute;
+	top: 4%;
+	left: 50%;
+	width: 0.45rem;
+	height: 36%;
+	margin-left: -0.225rem;
+	border-radius: 0.25rem;
+	background: #f4ecd2;
+	box-shadow: 0 0 0.3rem rgb(0 0 0 / 60%);
+	content: "";
+}
+
+.rotary.is-disabled .rotary__mark,
+.rotary.is-disabled .rotary__knob {
+	cursor: not-allowed;
+}
+
+.rotary.is-disabled .rotary__mark {
+	color: #55534a;
+}
+
+/* ── Toggle switch ───────────────────────────────────────────────────── */
+
+.toggle {
+	display: grid;
+	justify-items: center;
+	gap: 0.35rem;
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+	font-family: var(--label-font);
+}
+
+.toggle__label {
+	margin-bottom: 0.2rem;
+	color: var(--engrave);
+	font-size: 1.1rem;
+	font-weight: 600;
+	letter-spacing: 0.2em;
+}
+
+.toggle__position {
+	color: var(--engrave-dim);
+	font-size: 0.95rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+}
+
+.toggle.is-on .toggle__position:nth-child(2),
+.toggle:not(.is-on) .toggle__position:nth-child(4) {
+	color: #ffd27a;
+}
+
+.toggle__body {
+	position: relative;
+	width: 3.6rem;
+	height: 3.6rem;
+	margin: 1.6rem 0;
+	border-radius: 50%;
+	background: conic-gradient(
+		#8e8c84,
+		#d9d6cb 60deg,
+		#77756e 120deg,
+		#cfccc1 180deg,
+		#716f68 240deg,
+		#d2cfc4 300deg,
+		#8e8c84
+	);
+	box-shadow:
+		0 0.3rem 0.5rem rgb(0 0 0 / 70%),
+		inset 0 0 0 0.8rem rgb(0 0 0 / 28%);
+}
+
+.toggle__lever {
+	position: absolute;
+	bottom: 50%;
+	left: 50%;
+	width: 1.3rem;
+	height: 3.4rem;
+	margin-left: -0.65rem;
+	border-radius: 0.65rem 0.65rem 0.35rem 0.35rem;
+	background: linear-gradient(90deg, #77756d, #f4f1e6 42%, #9d9a90);
+	box-shadow: 0 0.2rem 0.4rem rgb(0 0 0 / 60%);
+	transform: scaleY(-1);
+	transform-origin: 50% 100%;
+	transition: transform 90ms ease-in;
+}
+
+.toggle.is-on .toggle__lever {
+	transform: scaleY(1);
+}
+
+/* ── Keypad key ──────────────────────────────────────────────────────── */
+
+.keycap {
+	min-height: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0.4rem;
+	background: linear-gradient(#41423e, #232421);
+	box-shadow:
+		inset 0 0.15rem 0 rgb(255 255 255 / 16%),
+		0 0.4rem 0 #050505,
+		0 0.6rem 0.5rem rgb(0 0 0 / 60%);
+	color: #f1ebd7;
+	font: 600 2rem/1 var(--label-font);
+	cursor: pointer;
+	transform: translateY(-0.25rem);
+	transition:
+		transform 50ms ease-out,
+		box-shadow 50ms ease-out;
+}
+
+.keycap--word {
+	font-size: 1.25rem;
+	letter-spacing: 0.12em;
+}
+
+.keycap:active,
+.keycap.is-pressed {
+	box-shadow:
+		inset 0 0.15rem 0 rgb(255 255 255 / 10%),
+		0 0.05rem 0 #050505;
+	transform: translateY(0.1rem);
+}
+
+/* ── Tape unit ───────────────────────────────────────────────────────── */
+
+.tape {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	height: 100%;
+	padding: 0 1.4rem;
+	border-radius: 0.4rem;
+	background: linear-gradient(160deg, #23262a, #0b0c0d 60%);
+	box-shadow:
+		inset 0 0 0 0.2rem #050505,
+		inset 0 0.6rem 1.2rem rgb(255 255 255 / 5%);
+}
+
+.tape__reel {
+	position: relative;
+	height: 88%;
+	aspect-ratio: 1;
+	border-radius: 50%;
+	background: conic-gradient(
+		#d2cebf 0 34deg,
+		#2b2019 34deg 120deg,
+		#d2cebf 120deg 154deg,
+		#2b2019 154deg 240deg,
+		#d2cebf 240deg 274deg,
+		#2b2019 274deg 360deg
+	);
+	box-shadow:
+		inset 0 0 0 0.45rem #c2bdae,
+		inset 0 0 0 0.6rem #77746a,
+		0 0.3rem 0.6rem rgb(0 0 0 / 70%);
+	animation: reel-spin 1.6s linear infinite paused;
+}
+
+.tape__reel:last-child {
+	animation-duration: 2.3s;
+}
+
+.tape.is-running .tape__reel {
+	animation-play-state: running;
+}
+
+.tape__hub {
+	position: absolute;
+	inset: 34%;
+	border-radius: 50%;
+	background: radial-gradient(circle, #1a1a18 0 24%, #dedacb 26% 100%);
+	box-shadow: 0 0 0 0.15rem #77746a;
+}
+
+.tape__head {
+	width: 4.4rem;
+	height: 2.6rem;
+	border-radius: 0.3rem;
+	background: linear-gradient(#bdb9ab, #807d73);
+	box-shadow:
+		0 -3.2rem 0 -1.15rem #3b2a1e,
+		0 0.3rem 0.5rem rgb(0 0 0 / 60%);
+}
+
+@keyframes reel-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
